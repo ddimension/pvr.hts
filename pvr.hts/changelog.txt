@@ -1,3 +1,6 @@
+v22.90.6
+- WHEP: adaptive reorder / retransmission wait following the measured arrival jitter (p99, 40..300 ms) instead of a fixed 60 ms start value: fewer packets given up on jittery links. Shared WHEP client library updated to inputstream.whep 1.6.0
+
 v22.90.5
 - WHEP: new setting "Adapt to available bandwidth" (default on). Off: no transport-cc / REMB in the offers and answers and no bandwidth feedback, so the server never lowers the bitrate or switches to a transcoding profile; applies to live TV, timeshift and recordings (inputstream.whep property bandwidth_adaptation)
 - Shared WHEP client library updated to inputstream.whep 1.5.0
