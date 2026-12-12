@@ -32,6 +32,9 @@ struct TlsConfig
   /// SHA-256 fingerprint ("AB:CD:..." as shown by tvheadend, case and separators ignored) of the server certificate. If
   /// set the certificate must match it and the chain / host name checks are skipped (self-signed server, pinning).
   std::string fingerprint;
+  /// Trust on first use (only without fingerprint and trustedPem): a certificate that does not verify against the CA
+  /// bundle is accepted anyway; TCPSocket::GetLearnedFingerprint() then reports it so the caller can pin it.
+  bool trustOnFirstUse = false;
 };
 
 /// Normalised fingerprint: upper case hex digits only
@@ -54,6 +57,9 @@ public:
   bool IsTls() const { return m_tlsActive; }
   /// SHA-256 fingerprint ("AB:CD:...") of the server certificate of the TLS session, empty without TLS
   std::string GetPeerFingerprint() const;
+  /// Trust on first use: the fingerprint of a certificate accepted without verification (empty: the certificate was
+  /// verified or pinned); reason: why the verification failed
+  std::string GetLearnedFingerprint(std::string* reason = nullptr) const;
 
   void Shutdown();
 
@@ -91,6 +97,8 @@ private:
   std::atomic<bool> m_closing{false};
   std::atomic<bool> m_tlsActive{false};
   std::string m_peerFp;
+  std::string m_learnedFp; ///< trust on first use (m_errMutex)
+  std::string m_learnedReason; ///< trust on first use (m_errMutex)
   std::atomic<bool> m_tlsError{false};
   mutable std::mutex m_errMutex;
   std::string m_error;

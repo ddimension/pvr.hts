@@ -532,8 +532,8 @@ msgid "Server certificate fingerprint (SHA-256, optional)"
 msgstr "Fingerabdruck des Serverzertifikats (SHA-256, optional)"
 
 msgctxt "#30530"
-msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
-msgstr "An (Standard): Zertifikat und Hostname des Servers werden geprüft (HTSP, WHEP und die HTTPS-Abrufe von Kodi). Aus: nichts wird geprüft, jeder im Netzpfad kann den Verkehr lesen und ändern; nur für Testumgebungen."
+msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). In If offered mode an HTSP certificate that does not verify is trusted on first use and pinned. Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
+msgstr "An (Standard): Zertifikat und Hostname des Servers werden geprüft (HTSP, WHEP und die HTTPS-Abrufe von Kodi). Bei „Wenn angeboten“ wird ein nicht prüfbares HTSP-Zertifikat bei der ersten Verbindung akzeptiert und gepinnt. Aus: nichts wird geprüft, jeder im Netzpfad kann den Verkehr lesen und ändern; nur für Testumgebungen."
 
 msgctxt "#30531"
 msgid "PEM file with the certificate of a self-signed server or of a private CA: the HTSP and WHEP connections are verified against it only. Kodi's own HTTPS fetches (images, recordings over HTTP, HTTP streams) have no CA file option: for them the certificate of this server is NOT verified. Use a certificate of a CA known to Kodi if that matters."
@@ -544,12 +544,12 @@ msgid "Use https:// for everything over HTTP (WHEP streams, tickets, recordings,
 msgstr "https:// für alles über HTTP (WHEP-Streams, Tickets, Aufnahmen, Bilder) mit dem HTTPS-Port von tvheadend. Unabhängig von der HTSP-Verschlüsselung."
 
 msgctxt "#30533"
-msgid "HTSP encryption with STARTTLS on the HTSP port (TLS 1.2 or newer, tvheadend must have HTSP encryption enabled). If offered: used when the server offers it (a man in the middle could suppress the offer; use Required to prevent that). Required: no connection and no password is sent unless the connection is encrypted."
-msgstr "HTSP-Verschlüsselung per STARTTLS auf dem HTSP-Port (TLS 1.2 oder neuer, in tvheadend muss die HTSP-Verschlüsselung aktiviert sein). Wenn angeboten: wird genutzt, sobald der Server sie anbietet (ein Angreifer im Netzpfad könnte das Angebot unterdrücken; „Erforderlich“ verhindert das). Erforderlich: ohne verschlüsselte Verbindung wird weder verbunden noch ein Passwort gesendet."
+msgid "HTSP encryption with STARTTLS on the HTSP port (TLS 1.2 or newer, tvheadend must have HTSP encryption enabled). If offered: used when the server offers it (a man in the middle could suppress the offer; use Required to prevent that); a certificate that cannot be verified (also an expired or invalid one) is trusted on first use and its fingerprint stored. Required: no connection and no password is sent unless the connection is encrypted; no trust on first use (strict checking)."
+msgstr "HTSP-Verschlüsselung per STARTTLS auf dem HTSP-Port (TLS 1.2 oder neuer, in tvheadend muss die HTSP-Verschlüsselung aktiviert sein). Wenn angeboten: wird genutzt, sobald der Server sie anbietet (ein Angreifer im Netzpfad könnte das Angebot unterdrücken; „Erforderlich“ verhindert das); ein nicht prüfbares Zertifikat (auch ein abgelaufenes oder ungültiges) wird bei der ersten Verbindung akzeptiert und sein Fingerabdruck gespeichert. Erforderlich: ohne verschlüsselte Verbindung wird weder verbunden noch ein Passwort gesendet; keine Annahme bei erster Verbindung (strenge Prüfung)."
 
 msgctxt "#30534"
-msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. Applies to HTSP only."
-msgstr "SHA-256-Fingerabdruck des HTSP-Serverzertifikats, wie in der tvheadend-Weboberfläche angezeigt (AB:CD:...). Wenn gesetzt, muss das Serverzertifikat übereinstimmen (Pinning für selbstsignierte Zertifikate); Kette und Hostname werden dann nicht geprüft. Gilt nur für HTSP."
+msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. With If offered by the server it is filled in on first use if the certificate does not verify. Clear it after a deliberate certificate change. Applies to HTSP only."
+msgstr "SHA-256-Fingerabdruck des HTSP-Serverzertifikats, wie in der tvheadend-Weboberfläche angezeigt (AB:CD:...). Wenn gesetzt, muss das Serverzertifikat übereinstimmen (Pinning für selbstsignierte Zertifikate); Kette und Hostname werden dann nicht geprüft. Bei „Wenn angeboten“ wird er bei der ersten Verbindung eingetragen, wenn das Zertifikat nicht prüfbar ist. Nach einem gewollten Zertifikatswechsel leeren. Gilt nur für HTSP."
 
 msgctxt "#30535"
 msgid "WHEP: Offer H.265 (HEVC)"
@@ -558,3 +558,11 @@ msgstr "WHEP: H.265 (HEVC) anbieten"
 msgctxt "#30536"
 msgid "On (default): the client offers H.265 besides H.264 and the server sends HEVC channels as they are, without transcoding (switch it off only if the device cannot decode HEVC). Off: only H.264 is offered, HEVC channels are transcoded by the server."
 msgstr "An (Standard): Der Client bietet H.265 zusätzlich zu H.264 an und der Server sendet HEVC-Sender unverändert, ohne Transcodierung (nur ausschalten, wenn das Gerät kein HEVC dekodieren kann). Aus: Es wird nur H.264 angeboten, HEVC-Sender werden vom Server transcodiert."
+
+msgctxt "#30537"
+msgid "Server certificate trusted on first use, fingerprint stored: %s"
+msgstr "Serverzertifikat bei erster Verbindung akzeptiert, Fingerabdruck gespeichert: %s"
+
+msgctxt "#30538"
+msgid "Server certificate trusted on first use for this session only (fingerprint not saved): %s"
+msgstr "Serverzertifikat nur für diese Sitzung akzeptiert (Fingerabdruck nicht gespeichert): %s"

@@ -104,6 +104,16 @@
           <default>false</default>
           <control type="toggle"/>
         </setting>
+        <!-- fingerprint learned on first use (tls_fingerprint differs from it: entered by the user) -->
+        <setting id="tls_fingerprint_learned" type="string" label="-1">
+          <visible>false</visible>
+          <level>0</level>
+          <default></default>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="edit" format="string" />
+        </setting>
         <setting id="user" type="string" label="30004">
           <level>0</level>
           <default></default>

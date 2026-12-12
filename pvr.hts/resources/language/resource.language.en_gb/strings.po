@@ -607,7 +607,7 @@ msgid "Encrypted connection to the server failed: %s"
 msgstr ""
 
 msgctxt "#30530"
-msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
+msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). In If offered mode an HTSP certificate that does not verify is trusted on first use and pinned. Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
 msgstr ""
 
 msgctxt "#30531"
@@ -635,11 +635,11 @@ msgid "Use https:// for everything over HTTP (WHEP streams, tickets, recordings,
 msgstr ""
 
 msgctxt "#30533"
-msgid "HTSP encryption with STARTTLS on the HTSP port (TLS 1.2 or newer, tvheadend must have HTSP encryption enabled). If offered: used when the server offers it (a man in the middle could suppress the offer; use Required to prevent that). Required: no connection and no password is sent unless the connection is encrypted."
+msgid "HTSP encryption with STARTTLS on the HTSP port (TLS 1.2 or newer, tvheadend must have HTSP encryption enabled). If offered: used when the server offers it (a man in the middle could suppress the offer; use Required to prevent that); a certificate that cannot be verified (also an expired or invalid one) is trusted on first use and its fingerprint stored. Required: no connection and no password is sent unless the connection is encrypted; no trust on first use (strict checking)."
 msgstr ""
 
 msgctxt "#30534"
-msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. Applies to HTSP only."
+msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. With If offered by the server it is filled in on first use if the certificate does not verify. Clear it after a deliberate certificate change. Applies to HTSP only."
 msgstr ""
 
 msgctxt "#30535"
@@ -648,4 +648,12 @@ msgstr ""
 
 msgctxt "#30536"
 msgid "On (default): the client offers H.265 besides H.264 and the server sends HEVC channels as they are, without transcoding (switch it off only if the device cannot decode HEVC). Off: only H.264 is offered, HEVC channels are transcoded by the server."
+msgstr ""
+
+msgctxt "#30537"
+msgid "Server certificate trusted on first use, fingerprint stored: %s"
+msgstr ""
+
+msgctxt "#30538"
+msgid "Server certificate trusted on first use for this session only (fingerprint not saved): %s"
 msgstr ""

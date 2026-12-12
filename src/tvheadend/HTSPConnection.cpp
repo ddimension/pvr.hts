@@ -200,11 +200,14 @@ std::string HTSPConnection::BuildWebURL(bool credentials, const char* fmt, va_li
   // ("|verifypeer=false", per URL, no global effect). The HTSP connection itself is verified against the PEM; for
   // these HTTPS fetches the PEM cannot be applied (the addon cannot route Kodi's image / file / stream fetches
   // through its own TLS client). The setting help says so.
-  if (m_settings->GetUseHTTPS() && (!m_settings->GetTlsVerify() || !m_settings->GetTlsTrustedPem().empty() ||
-                                    !m_settings->GetTlsFingerprint().empty()))
+  // A fingerprint learned on first use does NOT switch the check off (only one entered by the user does): a certificate
+  // trusted once on HTSP must not make Kodi's HTTPS fetches (credentials in URLs) unverified.
+  const std::string manualFp = m_settings->GetTlsManualFingerprint();
+  if (m_settings->GetUseHTTPS() &&
+      (!m_settings->GetTlsVerify() || !m_settings->GetTlsTrustedPem().empty() || !manualFp.empty()))
   {
     url += "|verifypeer=false";
-    if ((m_settings->GetTlsVerify() || !m_settings->GetTlsFingerprint().empty()) && !m_webTlsWarned.exchange(true))
+    if ((m_settings->GetTlsVerify() || !manualFp.empty()) && !m_webTlsWarned.exchange(true))
       Logger::Log(LogLevel::LEVEL_WARNING,
                   "HTTPS fetches of images / recordings / streams by Kodi cannot use the trusted certificate file (Kodi has "
                   "no CA file option): the server certificate is not verified for them. Use a certificate of a CA known "
@@ -474,6 +477,32 @@ bool HTSPConnection::NegotiateEncryption(std::string& error, bool& tlsFailure)
   }
   Logger::Log(LogLevel::LEVEL_INFO, "connection encrypted (TLS), server certificate SHA-256 fingerprint %s",
               m_socket->GetPeerFingerprint().c_str());
+
+  // trust on first use ("if offered", no fingerprint / trusted file): pin the certificate that did not verify, later
+  // connections then require exactly this certificate
+  std::string reason;
+  const std::string learned = m_socket->GetLearnedFingerprint(&reason);
+  if (!learned.empty())
+  {
+    if (m_settings->StoreTlsFingerprint(learned))
+    {
+      Logger::Log(LogLevel::LEVEL_INFO,
+                  "server certificate not verified (%s): trusted on first use, fingerprint %s "
+                  "stored (compare it with the one in the tvheadend web UI)",
+                  reason.c_str(), learned.c_str());
+      kodi::QueueFormattedNotification(QUEUE_INFO, kodi::addon::GetLocalizedString(30537).c_str(),
+                                       learned.c_str());
+    }
+    else
+    {
+      Logger::Log(LogLevel::LEVEL_WARNING,
+                  "server certificate not verified (%s): trusted on first use, fingerprint %s "
+                  "could not be saved, pinned for this session only",
+                  reason.c_str(), learned.c_str());
+      kodi::QueueFormattedNotification(
+          QUEUE_WARNING, kodi::addon::GetLocalizedString(30538).c_str(), learned.c_str());
+    }
+  }
   return true;
 }
 
@@ -884,6 +913,7 @@ void HTSPConnection::Process()
       tls.verify = m_settings->GetTlsVerify();
       tls.trustedPem = m_settings->GetTlsTrustedPem();
       tls.caBundle = kodi::vfs::TranslateSpecialProtocol("special://xbmc/system/certs/cacert.pem");
+      tls.trustOnFirstUse = m_settings->GetEncryption() == Encryption::IF_OFFERED;
       m_socket = new TCPSocket(host, port, tls);
       m_ready = false;
       if (m_challenge)

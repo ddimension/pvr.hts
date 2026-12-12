@@ -9,6 +9,7 @@
 
 #include "kodi/AddonBase.h"
 
+#include <mutex>
 #include <string>
 
 namespace tvheadend
@@ -50,7 +51,16 @@ public:
   /// PEM file of the trusted (self-signed / private CA) server certificate, empty: Kodi's CA bundle
   std::string GetTlsTrustedPem() const { return m_strTlsTrustedPem; }
   /// SHA-256 fingerprint of the HTSP server certificate to pin (empty: verify the certificate)
-  std::string GetTlsFingerprint() const { return m_strTlsFingerprint; }
+  std::string GetTlsFingerprint() const
+  {
+    std::lock_guard<std::mutex> lock(m_tlsFpMutex);
+    return m_strTlsFingerprint;
+  }
+  /// The fingerprint was entered by the user (not learned on first use): only then are Kodi's HTTPS fetches not verified
+  std::string GetTlsManualFingerprint() const;
+  /// Trust on first use: pin the fingerprint of the server certificate (in memory and in the instance settings).
+  /// @return true if it was saved, false if it is pinned for this session only
+  bool StoreTlsFingerprint(const std::string& fingerprint);
   std::string GetUsername() const { return m_strUsername; }
   std::string GetPassword() const { return m_strPassword; }
   std::string GetWolMac() const { return m_strWolMac; }
@@ -136,7 +146,10 @@ private:
   int m_iPortHTTP;
   bool m_bUseHTTPS;
   Encryption m_encryption = Encryption::IF_OFFERED;
-  std::string m_strTlsFingerprint;
+  std::string m_strTlsFingerprint; ///< guarded by m_tlsFpMutex (trust on first use)
+  /// fingerprint learned on first use (hidden setting); m_strTlsFingerprint differs from it: entered by the user
+  std::string m_strTlsFingerprintLearned; ///< guarded by m_tlsFpMutex
+  mutable std::mutex m_tlsFpMutex;
   int m_iPortHTTPS = 9443;
   bool m_bTlsVerify = true;
   std::string m_strTlsTrustedPem;

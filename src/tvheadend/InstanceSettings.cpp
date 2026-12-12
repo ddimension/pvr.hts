@@ -10,6 +10,7 @@
 
 #include "HTSPTypes.h"
 #include "utilities/Logger.h"
+#include "utilities/TCPSocket.h"
 
 #include "kodi/General.h"
 
@@ -87,7 +88,11 @@ void InstanceSettings::ReadSettings()
     const int enc = ReadIntSetting("encryption", static_cast<int>(Encryption::IF_OFFERED));
     m_encryption = enc <= 0 ? Encryption::OFF : (enc >= 2 ? Encryption::REQUIRED : Encryption::IF_OFFERED);
   }
-  m_strTlsFingerprint = ReadStringSetting("tls_fingerprint", "");
+  {
+    std::lock_guard<std::mutex> lock(m_tlsFpMutex);
+    m_strTlsFingerprint = ReadStringSetting("tls_fingerprint", "");
+    m_strTlsFingerprintLearned = ReadStringSetting("tls_fingerprint_learned", "");
+  }
   m_iPortHTTPS = ReadIntSetting("https_port", DEFAULT_HTTPS_PORT);
   m_bTlsVerify = ReadBoolSetting("tls_verify", true);
   m_strTlsTrustedPem = ReadStringSetting("tls_ca", "");
@@ -172,6 +177,38 @@ void InstanceSettings::MigrateSettings()
   m_instance.SetInstanceSettingBoolean("starttls_migrated", true);
 }
 
+std::string InstanceSettings::GetTlsManualFingerprint() const
+{
+  // a pin is learned (trust on first use) while it equals the learned one, case and separators ignored
+  std::lock_guard<std::mutex> lock(m_tlsFpMutex);
+  if (!m_strTlsFingerprintLearned.empty() &&
+      NormalizeFingerprint(m_strTlsFingerprint) == NormalizeFingerprint(m_strTlsFingerprintLearned))
+    return std::string();
+  return m_strTlsFingerprint;
+}
+
+bool InstanceSettings::StoreTlsFingerprint(const std::string& fingerprint)
+{
+  // Each write makes Kodi pass all stored settings through SetSetting: the value in memory must match the stored
+  // one in both callbacks, else SetSetting asks for a restart. The learned marker first (a crash in between leaves
+  // tls_fingerprint empty), no lock held while calling Kodi.
+  {
+    std::lock_guard<std::mutex> lock(m_tlsFpMutex);
+    m_strTlsFingerprintLearned = fingerprint;
+  }
+  m_instance.SetInstanceSettingString("tls_fingerprint_learned", fingerprint);
+  {
+    std::lock_guard<std::mutex> lock(m_tlsFpMutex);
+    m_strTlsFingerprint = fingerprint;
+  }
+  m_instance.SetInstanceSettingString("tls_fingerprint", fingerprint);
+  // the setter reports nothing (and with the settings dialog open Kodi only updates the dialog): read it back
+  std::string learned, pinned;
+  return m_instance.CheckInstanceSettingString("tls_fingerprint_learned", learned) &&
+         m_instance.CheckInstanceSettingString("tls_fingerprint", pinned) &&
+         learned == fingerprint && pinned == fingerprint;
+}
+
 ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
                                           const kodi::addon::CSettingValue& value)
 {
@@ -191,8 +228,8 @@ ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
     return e == m_encryption ? ADDON_STATUS_OK : ADDON_STATUS_NEED_RESTART;
   }
   else if (key == "tls_fingerprint")
-    return SetStringSetting(m_strTlsFingerprint, value);
-  else if (key == "tls" || key == "starttls_migrated")
+    return SetStringSetting(GetTlsFingerprint(), value);
+  else if (key == "tls" || key == "starttls_migrated" || key == "tls_fingerprint_learned")
     return ADDON_STATUS_OK; // legacy / bookkeeping, not used
   else if (key == "https_port")
     return SetIntSetting(m_iPortHTTPS, value);

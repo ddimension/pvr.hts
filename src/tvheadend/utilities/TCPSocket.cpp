@@ -178,6 +178,14 @@ std::string TCPSocket::GetPeerFingerprint() const
   return m_peerFp;
 }
 
+std::string TCPSocket::GetLearnedFingerprint(std::string* reason /*= nullptr*/) const
+{
+  std::lock_guard<std::mutex> lock(m_errMutex);
+  if (reason)
+    *reason = m_learnedReason;
+  return m_learnedFp;
+}
+
 void TCPSocket::Shutdown()
 {
   auto socket = GetSocket();
@@ -367,6 +375,8 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
   std::string caInfo;
   const bool pinned = !NormalizeFingerprint(m_tlsCfg.fingerprint).empty();
   const bool verify = m_tlsCfg.verify && !pinned; // a pinned fingerprint replaces the chain and host name checks
+  // trust on first use: verify against the CA bundle, but accept (and report) a certificate that does not verify
+  const bool tofu = verify && m_tlsCfg.trustOnFirstUse && m_tlsCfg.trustedPem.empty();
   if (verify)
   {
     X509_STORE* st = SSL_CTX_get_cert_store(ctx);
@@ -409,14 +419,15 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
           }
       if (!n && (n = LoadCaDir(st, "/etc/ssl/certs")) > 0)
         caInfo = "/etc/ssl/certs";
-      if (!n)
+      if (!n && !tofu)
       {
         SSL_CTX_free(ctx);
         fail("no CA certificates found to verify the server certificate (set a trusted certificate file)");
         return false;
       }
     }
-    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nullptr);
+    // trust on first use: the chain and host name are still checked (SSL_get_verify_result), not enforced
+    SSL_CTX_set_verify(ctx, tofu ? SSL_VERIFY_NONE : SSL_VERIFY_PEER, nullptr);
   }
   else
     SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, nullptr);
@@ -457,7 +468,7 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
     }
     std::string msg = "TLS handshake with " + m_host + " failed";
     const long vr = SSL_get_verify_result(ssl);
-    if (vr != X509_V_OK)
+    if (verify && !tofu && vr != X509_V_OK)
     {
       msg += std::string(": certificate not trusted (") + X509_verify_cert_error_string(vr) + ")";
       if (vr == X509_V_ERR_HOSTNAME_MISMATCH || vr == X509_V_ERR_IP_ADDRESS_MISMATCH)
@@ -493,11 +504,34 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
       SSL_set_quiet_shutdown(ssl, 1);
       SSL_free(ssl);
       SSL_CTX_free(ctx);
-      fail("the certificate of " + m_host + " does not match the configured fingerprint (server has " + fp + ")");
+      fail("the certificate of " + m_host +
+           " does not match the configured fingerprint (server has " + fp +
+           "; if the server certificate was renewed on purpose, clear the fingerprint setting)");
       return false;
+    }
+    std::string learnedReason;
+    if (tofu)
+    {
+      const long vr = SSL_get_verify_result(ssl);
+      if (vr != X509_V_OK)
+      {
+        if (fp.empty())
+        {
+          SSL_set_quiet_shutdown(ssl, 1);
+          SSL_free(ssl);
+          SSL_CTX_free(ctx);
+          fail("TLS handshake with " + m_host + " failed: no server certificate");
+          return false;
+        }
+        learnedReason = X509_verify_cert_error_string(vr);
+        if (vr == X509_V_ERR_HOSTNAME_MISMATCH || vr == X509_V_ERR_IP_ADDRESS_MISMATCH)
+          learnedReason += ", the certificate does not match the server name " + m_host;
+      }
     }
     std::lock_guard<std::mutex> elock(m_errMutex);
     m_peerFp = fp;
+    m_learnedReason = learnedReason;
+    m_learnedFp = learnedReason.empty() ? std::string() : fp;
   }
 
   {
