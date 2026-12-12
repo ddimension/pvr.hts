@@ -89,7 +89,7 @@
 
     <category id="streaming" label="30009" help="-1">
       <group id="1" label="30500">
-        <setting id="streaming_profile" type="string" label="30501" help="-1">
+        <setting id="streaming_profile" type="string" label="30501" help="30518">
           <level>0</level>
           <default></default>
           <constraints>
@@ -97,9 +97,12 @@
           </constraints>
           <control type="edit" format="string" />
         </setting>
-        <setting id="streaming_http" type="boolean" label="30505" help="-1">
+        <setting id="streaming_http" type="boolean" label="30505" help="30519">
           <level>0</level>
           <default>false</default>
+          <dependencies>
+            <dependency type="visible" setting="streaming_transport" operator="is">0</dependency>
+          </dependencies>
           <control type="toggle" />
         </setting>
         <setting id="streaming_transport" type="integer" label="30506" help="-1">
@@ -176,7 +179,7 @@
       </group>
 
       <group id="3" label="30503">
-        <setting id="stream_readchunksize" type="integer" label="30504" help="-1">
+        <setting id="stream_readchunksize" type="integer" label="30504" help="30523">
           <level>0</level>
           <default>64</default>
           <constraints>
@@ -184,9 +187,12 @@
             <step>4</step>
             <maximum>512</maximum>
           </constraints>
+          <dependencies>
+            <dependency type="visible" setting="streaming_transport" operator="is">0</dependency>
+          </dependencies>
           <control type="slider" format="integer" />
         </setting>
-        <setting id="stream_stalled_threshold" type="integer" label="30013" help="-1">
+        <setting id="stream_stalled_threshold" type="integer" label="30013" help="30524">
           <level>0</level>
           <default>10</default>
           <constraints>
@@ -194,6 +200,9 @@
             <step>1</step>
             <maximum>60</maximum>
           </constraints>
+          <dependencies>
+            <dependency type="visible" setting="streaming_transport" operator="is">0</dependency>
+          </dependencies>
           <control type="slider" format="integer" />
         </setting>
       </group>
