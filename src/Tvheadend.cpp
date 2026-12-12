@@ -1791,8 +1791,11 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
     const int64_t fileStop = rec.GetState() != PVR_TIMER_STATE_RECORDING && rec.GetFilesStop() > 0
                                  ? rec.GetFilesStop()
                                  : rec.GetStop() + rec.GetStopExtra() * 60;
-    const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() && fileStart(rec) <= start + 120 &&
-                        fileStop >= end - 120;
+    // up to 2 minutes may be missing at either end, but the file has to overlap the programme: a
+    // very short one would otherwise match the recording of its neighbour
+    const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() &&
+                        fileStart(rec) <= start + 120 && fileStop >= end - 120 &&
+                        fileStart(rec) < end && fileStop > start;
     if (sameEvent || covers)
     {
       best = &rec;

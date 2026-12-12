@@ -1,3 +1,6 @@
+v22.90.19
+- EPG catch-up: a very short programme no longer opens the recording of the next one
+
 v22.90.18
 - EPG catch-up: a recording that started late is no longer offered for programmes it does not contain, and a running recording with post-padding no longer matches the next programme
 - Re-tune: a pending request no longer hits the next channel
