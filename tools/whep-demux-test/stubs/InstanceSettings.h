@@ -10,6 +10,11 @@ public:
   int port = 9981;
   bool encrypt = true, allTracks = true, https = false;
   bool GetUseHTTPS() const { return https; }
+  bool tls = false, tlsVerify = true;
+  std::string tlsPem;
+  bool GetUseTLS() const { return tls; }
+  bool GetTlsVerify() const { return tlsVerify; }
+  std::string GetTlsTrustedPem() const { return tlsPem; }
   std::string GetHostname() const { return host; }
   int GetPortHTTP() const { return port; }
   std::string GetUsername() const { return user; }

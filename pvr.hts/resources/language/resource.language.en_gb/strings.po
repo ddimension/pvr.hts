@@ -82,7 +82,27 @@ msgctxt "#30013"
 msgid "Threshold for reconnect on stalled streams (seconds)"
 msgstr ""
 
-#empty strings from id 30014 to 30049
+msgctxt "#30014"
+msgid "Use TLS (HTSP/HTTPS)"
+msgstr ""
+
+msgctxt "#30015"
+msgid "TLS port for HTSP"
+msgstr ""
+
+msgctxt "#30016"
+msgid "HTTPS port"
+msgstr ""
+
+msgctxt "#30017"
+msgid "Verify server certificate"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Trusted certificate (PEM file)"
+msgstr ""
+
+#empty strings from id 30019 to 30049
 
 msgctxt "#30050"
 msgid "Auto recordings"
@@ -592,4 +612,8 @@ msgstr ""
 
 msgctxt "#30528"
 msgid "On (default): the client reports the bandwidth of the connection to the server (transport-wide congestion control, REMB), which lowers the video bitrate or switches from passthrough to a transcoding profile when the connection is too slow. Off: no bandwidth feedback is sent and the server never adapts the stream."
+msgstr ""
+
+msgctxt "#30529"
+msgid "TLS connection to the server failed: %s"
 msgstr ""

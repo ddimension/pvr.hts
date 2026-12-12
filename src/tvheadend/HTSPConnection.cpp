@@ -18,6 +18,7 @@ extern "C"
 #include "utilities/Logger.h"
 #include "utilities/TCPSocket.h"
 
+#include "kodi/Filesystem.h"
 #include "kodi/Network.h"
 #include "kodi/addon-instance/PVR.h"
 #include "kodi/tools/StringUtils.h"
@@ -192,6 +193,12 @@ std::string HTSPConnection::GetWebURL(const char* fmt, ...) const
   url += m_webRoot;
   url += kodi::tools::StringUtils::FormatV(fmt, va);
   va_end(va);
+
+  // Kodi's own HTTP stack fetches these URLs (images, /dvrfile, streams) with its CA bundle. It has no option for a
+  // custom CA file: with verification off or a trusted PEM configured (self-signed server, already verified by the
+  // HTSP connection) its peer check is switched off for this server.
+  if (m_settings->GetUseTLS() && (!m_settings->GetTlsVerify() || !m_settings->GetTlsTrustedPem().empty()))
+    url += "|verifypeer=false";
 
   return url;
 }
@@ -716,7 +723,12 @@ void HTSPConnection::Process()
         delete m_socket;
 
       m_connListener.Disconnected();
-      m_socket = new TCPSocket(host, port);
+      TlsConfig tls;
+      tls.enabled = m_settings->GetUseTLS();
+      tls.verify = m_settings->GetTlsVerify();
+      tls.trustedPem = m_settings->GetTlsTrustedPem();
+      tls.caBundle = kodi::vfs::TranslateSpecialProtocol("special://xbmc/system/certs/cacert.pem");
+      m_socket = new TCPSocket(host, port, tls);
       m_ready = false;
       if (m_challenge)
       {
@@ -738,7 +750,8 @@ void HTSPConnection::Process()
 
     if (!log)
     {
-      Logger::Log(LogLevel::LEVEL_DEBUG, "connecting to %s:%d", host.c_str(), port);
+      Logger::Log(LogLevel::LEVEL_DEBUG, "connecting to %s:%d%s", host.c_str(), port,
+                  m_settings->GetUseTLS() ? (m_settings->GetTlsVerify() ? " (TLS)" : " (TLS, certificate not verified)") : "");
       log = true;
     }
     else
@@ -763,7 +776,21 @@ void HTSPConnection::Process()
     if (!m_socket->Open(timeout))
     {
       /* Unable to connect */
-      Logger::Log(LogLevel::LEVEL_ERROR, "unable to connect to %s:%d", host.c_str(), port);
+      if (m_socket->IsTlsError())
+      {
+        const std::string reason = m_socket->GetLastError();
+        Logger::Log(LogLevel::LEVEL_ERROR, "TLS connection to %s:%d failed: %s", host.c_str(), port,
+                    reason.c_str());
+        if (reason != m_lastTlsError) // one notification per distinct reason, not one per retry
+        {
+          m_lastTlsError = reason;
+          kodi::QueueFormattedNotification(QUEUE_ERROR,
+                                           kodi::addon::GetLocalizedString(30529).c_str(),
+                                           reason.c_str());
+        }
+      }
+      else
+        Logger::Log(LogLevel::LEVEL_ERROR, "unable to connect to %s:%d", host.c_str(), port);
       SetState(PVR_CONNECTION_STATE_SERVER_UNREACHABLE);
 
       // Retry a few times with a short interval, after that with the default timeout
@@ -776,6 +803,7 @@ void HTSPConnection::Process()
     }
 
     Logger::Log(LogLevel::LEVEL_DEBUG, "connected");
+    m_lastTlsError.clear();
     log = false;
     retryAttempt = 0;
 

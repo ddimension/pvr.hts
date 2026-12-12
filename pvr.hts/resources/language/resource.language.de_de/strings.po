@@ -81,6 +81,26 @@ msgctxt "#30013"
 msgid "Threshold for reconnect on stalled streams (seconds)"
 msgstr "Schwellwert für Verbindungsneuaufbau bei Streams ohne Daten (Sekunden)"
 
+msgctxt "#30014"
+msgid "Use TLS (HTSP/HTTPS)"
+msgstr "TLS verwenden (HTSP/HTTPS)"
+
+msgctxt "#30015"
+msgid "TLS port for HTSP"
+msgstr "TLS-Port für HTSP"
+
+msgctxt "#30016"
+msgid "HTTPS port"
+msgstr "HTTPS-Port"
+
+msgctxt "#30017"
+msgid "Verify server certificate"
+msgstr "Serverzertifikat prüfen"
+
+msgctxt "#30018"
+msgid "Trusted certificate (PEM file)"
+msgstr "Vertrauenswürdiges Zertifikat (PEM-Datei)"
+
 msgctxt "#30050"
 msgid "Auto recordings"
 msgstr "Auto-Aufnahmen"
@@ -494,3 +514,7 @@ msgstr "Start früher als"
 #~ msgctxt "#30389"
 #~ msgid "Forever (tvh 4.1+)"
 #~ msgstr "Unbegrenzt (tvh 4.1+)"
+
+msgctxt "#30529"
+msgid "TLS connection to the server failed: %s"
+msgstr "TLS-Verbindung zum Server fehlgeschlagen: %s"

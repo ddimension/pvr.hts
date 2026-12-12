@@ -175,6 +175,9 @@ int main(int argc, char** argv)
     else if (a == "--prepare" && i + 1 < argc) prep.push_back(argv[++i]);
     else if (a == "--user" && i + 1 < argc) st->user = argv[++i];
     else if (a == "--pass" && i + 1 < argc) st->pass = argv[++i];
+    else if (a == "--tls") { st->tls = true; st->https = true; }
+    else if (a == "--ca-file" && i + 1 < argc) st->tlsPem = argv[++i];
+    else if (a == "--no-tls-verify") st->tlsVerify = false;
     else if (a == "--seeks" && i + 1 < argc) seekEvery = atof(argv[++i]);
     else if (a == "--storm" && i + 1 < argc) storm = atof(argv[++i]);
     else if (a == "--times") times = true;

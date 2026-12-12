@@ -988,6 +988,13 @@ PVR_ERROR CTvheadend::WhepRecordingProperties(const std::string& recId, const st
     properties.emplace_back("inputstream.whep.user", m_settings->GetUsername());
     properties.emplace_back("inputstream.whep.pass", m_settings->GetPassword());
   }
+  if (m_settings->GetUseTLS())
+  {
+    if (!m_settings->GetTlsVerify())
+      properties.emplace_back("inputstream.whep.tls_verify", "false");
+    else if (!m_settings->GetTlsTrustedPem().empty())
+      properties.emplace_back("inputstream.whep.ca_file", m_settings->GetTlsTrustedPem());
+  }
   properties.emplace_back("inputstream.whep.profile",
                           m_settings->GetStreamingProfile().empty() ? "auto" : m_settings->GetStreamingProfile());
   properties.emplace_back("inputstream.whep.encrypt", m_settings->WhepEncrypt() ? "true" : "false");

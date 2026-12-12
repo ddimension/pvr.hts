@@ -884,7 +884,7 @@ static void Usage()
 {
   fprintf(stderr,
           "usage: whep-cli <base-url> <channel> [--seconds N] [--tune CH]... [--dwell S] [--user U --pass P]\n"
-          "                [--ticket T] [--htsp-ticket host:port user pass] [--ticket-mode garbage|none]\n"
+          "                [--ca-file PEM] [--no-tls-verify] [--ticket T] [--htsp-ticket host:port user pass] [--ticket-mode garbage|none]\n"
           "                [--prepare-next] [--no-h265] [--no-reconnect] [--session-post] [--no-caps]\n"
           "                [--no-nack] [--simulate-loss PCT] [--simulate-reorder PCT] [--seed N] [--wait MS]\n"
           "                [--no-encrypt] [--no-audio-passthrough] [--no-timeshift] [--no-reneg] [--best-only] [--lang L] [--reneg-drop]\n"
@@ -928,6 +928,8 @@ int main(int argc, char** argv)
     else if (a == "--tune") tunes.push_back(next());
     else if (a == "--dwell") dwell = atof(next().c_str());
     else if (a == "--user") cfg.user = next();
+    else if (a == "--ca-file") cfg.caFile = next();
+    else if (a == "--no-tls-verify") cfg.tlsVerify = false;
     else if (a == "--pass") cfg.pass = next();
     else if (a == "--ticket") cfg.ticket = next();
     else if (a == "--htsp-ticket")

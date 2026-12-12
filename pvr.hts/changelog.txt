@@ -1,3 +1,9 @@
+v22.90.7
+- TLS: new settings "Use TLS (HTSP/HTTPS)", "TLS port for HTSP" (default 9444), "HTTPS port" (default 9443), "Verify server certificate" (default on) and "Trusted certificate (PEM file)" for self-signed servers or a private CA. HTSP runs over TLS 1.2+ (OpenSSL, SNI, certificate chain and host name / IP checked against Kodi's CA bundle or the trusted PEM file); a failed handshake or certificate is logged with the reason and shown once as a notification. The reconnect logic is unchanged
+- TLS: all HTTP URLs (WHEP live and recordings, /dvrfile, image cache, catch-up) use https and the HTTPS port; inputstream.whep gets tls_verify / the new ca_file property. Kodi's own HTTP stack (images, /dvrfile) has no CA file option: with a trusted PEM or verification off its peer check is off for the server
+- Shared WHEP client library updated to inputstream.whep 1.7.0 (ca_file)
+- Host test tools: htsp-tls-test (HTSP over TLS), whep-cli / whep-demux-test --ca-file / --no-tls-verify
+
 v22.90.6
 - WHEP: adaptive reorder / retransmission wait following the measured arrival jitter (p99, 40..300 ms) instead of a fixed 60 ms start value: fewer packets given up on jittery links. Shared WHEP client library updated to inputstream.whep 1.6.0
 
