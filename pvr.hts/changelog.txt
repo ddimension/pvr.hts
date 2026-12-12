@@ -1,3 +1,6 @@
+v22.90.9
+- Media is always encrypted: the WHEP "encrypt media" setting (NULL SRTP) was removed; inputstream.whep 1.8.2
+
 v22.90.8
 - Review fixes. Credentials: the password is no longer handed to inputstream.whep (listitem properties are visible to skins / JSON-RPC): recordings and catch-up over WHEP use a short-lived ticket only (the user name stays to tell kept sessions apart); recordings / catch-up / live over HTTP (/dvrfile, /stream) use an HTSP ticket (getTicket dvrId / channelId) and carry no user:pass@ in the URL (images keep the credentials, tvheadend has no ticket for them)
 - EPG catch-up for the HTSP transport: only offered for recordings which are complete or in progress, and with a ticket

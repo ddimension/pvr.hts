@@ -115,7 +115,6 @@ void InstanceSettings::ReadSettings()
   SetStreamingProfile(ReadStringSetting("streaming_profile", DEFAULT_STREAMING_PROFILE));
   SetStreamingHTTP(ReadBoolSetting("streaming_http", DEFAULT_STREAMING_HTTP));
   SetStreamingTransport(ReadIntSetting("streaming_transport", 0));
-  m_bWhepEncrypt = ReadBoolSetting("whep_encrypt", true);
   m_bWhepAudioTracks = ReadBoolSetting("whep_audio_tracks", true);
   m_bWhepBandwidthAdaptation = ReadBoolSetting("whep_bandwidth_adaptation", true);
   m_strWhepAudioLang = ReadStringSetting("whep_audio_lang", "");
@@ -216,8 +215,6 @@ ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
     return SetBoolSetting(GetStreamingHTTP(), value);
   else if (key == "streaming_transport")
     return SetIntSetting(GetStreamingTransport(), value);
-  else if (key == "whep_encrypt")
-    return SetBoolSetting(m_bWhepEncrypt, value);
   else if (key == "whep_bandwidth_adaptation")
     return SetBoolSetting(m_bWhepBandwidthAdaptation, value);
   else if (key == "whep_audio_tracks")

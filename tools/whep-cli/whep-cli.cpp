@@ -887,7 +887,7 @@ static void Usage()
           "                [--ca-file PEM] [--no-tls-verify] [--ticket T] [--htsp-ticket host:port user pass] [--ticket-mode garbage|none]\n"
           "                [--prepare-next] [--no-h265] [--no-reconnect] [--session-post] [--no-caps]\n"
           "                [--no-nack] [--simulate-loss PCT] [--simulate-reorder PCT] [--seed N] [--wait MS]\n"
-          "                [--no-encrypt] [--no-audio-passthrough] [--no-timeshift] [--no-reneg] [--best-only] [--lang L] [--reneg-drop]\n"
+          "                [--no-audio-passthrough] [--no-timeshift] [--no-reneg] [--best-only] [--lang L] [--reneg-drop]\n"
           "                [--dump-audio FILE (FILE.<mid>)] [--dump-video FILE]\n"
           "                [--steps wait:S,pause:S,resume,seek:REL_S,seekabs:S,live,audio:IDX,speed:PCT,tune:CH,status]\n"
           "                [--simulate-burst N] [--simulate-reorder-ms MS] [--stats-interval S] [-v] | --selftest\n");
@@ -954,7 +954,6 @@ int main(int argc, char** argv)
     else if (a == "--simulate-reorder") cfg.simulateReorder = atof(next().c_str()) / 100.0;
     else if (a == "--seed") cfg.simulateSeed = static_cast<uint32_t>(atol(next().c_str()));
     else if (a == "--wait") cfg.reorderWaitMs = atoi(next().c_str());
-    else if (a == "--no-encrypt") cfg.encryptMedia = false;
     else if (a == "--no-anchors") cfg.useAnchors = false;
     else if (a == "--no-reneg") cfg.renegotiation = false;
     else if (a == "--best-only") cfg.audioAllTracks = false;
@@ -1376,7 +1375,6 @@ int main(int argc, char** argv)
              r.prepared < 0 ? "n/a" : (r.prepared ? "yes" : "no"), r.replyMs, r.keyMs, CodecName(r.codec), r.w, r.h,
              r.withPts, r.noPts, r.ptsBelowDts, r.reconnected ? "  (reconnected: time incl. new session)" : "");
   }
-  printf("SRTP profile: %s (media %s)\n", tr->NegotiatedSrtp().c_str(), tr->MediaEncrypted() ? "encrypted requested" : "unencrypted requested");
   int64_t tc = WHEPTransport::NowUs();
   if (g_trace) { Trace("M end"); fclose(g_trace); g_trace = nullptr; }
   for (auto& kv : g_dumpAm)

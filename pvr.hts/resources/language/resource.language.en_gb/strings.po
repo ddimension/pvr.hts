@@ -512,14 +512,6 @@ msgctxt "#30511"
 msgid "Server based play status"
 msgstr ""
 
-msgctxt "#30512"
-msgid "WHEP: encrypt media (SRTP)"
-msgstr ""
-
-msgctxt "#30513"
-msgid "On: the media is encrypted (SRTP, recommended). Off: the media is sent unencrypted on the wire (it stays integrity protected), only for trusted LANs. Needs the server option \"webrtc_allow_null_srtp\"; if the server does not allow it the addon falls back to encryption."
-msgstr ""
-
 msgctxt "#30514"
 msgid "WHEP: all audio tracks"
 msgstr ""
