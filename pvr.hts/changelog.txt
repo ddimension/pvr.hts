@@ -1,3 +1,7 @@
+v22.90.12
+- WHEP: channels without a channel number (e.g. IPTV) use WHEP too: the endpoint is addressed as /whep/channel/id-<HTSP channel id> (also for the prepared neighbour channels). Numbered channels keep their number (old servers). A server which does not know the id form (HTTP 404) makes such channels use HTSP as before, until the next reconnect
+- HTSP: the answer to Kodi's CanPauseStream / CanSeekStream (server timeshift capability) is logged when it changes, to tell a missing pause button from the capability list of the server
+
 v22.90.11
 - WHEP: H.264 and H.265 in one session. New setting "WHEP: Offer H.265 (HEVC)" (default on, passed as offerH265 to the shared client and as inputstream.whep property offer_h265 for recordings): the server answers with both codecs and passes every channel through in its own codec (payload type switch at the tune, no transcoding of HEVC channels such as UHD1 after an H.264 channel); the "H.265 session cannot carry an H.264 channel -> new session" path remains only for a server which answers with one codec
 - WHEP: a slow tune is no longer given up after 5 s while the server reports progress (tuning, grace period, no descrambler / CAM retry on another adapter, no input): the wait goes on for at most 20 s, ends at once when the server gives up, and falls back to HTSP only then. A server without status events keeps 3 / 5 s. Needs tvheadend with the "status" event; only the existing log shows it

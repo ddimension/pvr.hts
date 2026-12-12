@@ -15,6 +15,7 @@
 #include "tvheadend/WHEPDemuxer.h"
 #include "tvheadend/KodiHttp.h"
 
+#include <cctype>
 #include <chrono>
 #include <thread>
 #include "tvheadend/InstanceSettings.h"
@@ -2167,18 +2168,29 @@ PVR_ERROR CTvheadend::GetStreamReadChunkSize(int& chunksize)
   return PVR_ERROR_NO_ERROR;
 }
 
+// HTSP: pause / seek need the server's timeshift capability. The answer is logged when it changes (like for WHEP), so
+// a missing pause button can be told from the capability list of the server (hello) in the Kodi log.
+bool CTvheadend::HtspCanTimeshift()
+{
+  const bool can = HasCapability("timeshift");
+  const int v = can ? 1 : 0;
+  if (m_loggedHtspCan.exchange(v) != v)
+    Logger::Log(LogLevel::LEVEL_INFO, "kodi asks CanPauseStream/CanSeekStream (HTSP): %s", can ? "yes" : "no (the server has no timeshift capability)");
+  return can;
+}
+
 bool CTvheadend::CanPauseStream()
 {
   if (m_whepActive)
     return m_whep && m_whep->CanTimeshift();
-  return HasCapability("timeshift");
+  return HtspCanTimeshift();
 }
 
 bool CTvheadend::CanSeekStream()
 {
   if (m_whepActive)
     return m_whep && m_whep->CanTimeshift();
-  return HasCapability("timeshift");
+  return HtspCanTimeshift();
 }
 
 bool CTvheadend::IsRealTimeStream()
@@ -2251,6 +2263,8 @@ void CTvheadend::ConnectionStateChange(const std::string& connectionString,
                                        PVR_CONNECTION_STATE newState,
                                        const std::string& message)
 {
+  if (newState == PVR_CONNECTION_STATE_CONNECTED)
+    m_whepNoIdPath = false; // the server may have been upgraded
   kodi::addon::CInstancePVRClient::ConnectionStateChange(connectionString, newState, message);
 }
 
@@ -3595,15 +3609,27 @@ void CTvheadend::PredictiveTune(uint32_t fromChannelId, uint32_t toChannelId)
     TuneOnOldest(predictedChannelId);
 }
 
-bool CTvheadend::WhepChannelNumber(uint32_t channelId, std::string& number)
+// The channel as the WHEP endpoint addresses it (/whep/channel/<ref>): its number for a numbered channel (works with
+// every server), else id-<HTSP channel id> (channels without a number, e.g. IPTV; newer servers only: an older one
+// answers 404, then noIdPath is remembered and such channels use HTSP, until the next reconnect to the server).
+bool CTvheadend::WhepChannelRef(uint32_t channelId, std::string& ref, bool& byId)
 {
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   auto it = m_channels.find(channelId);
-  if (it == m_channels.end() || it->second.GetNum() == 0 || it->second.GetNum() >= UNNUMBERED_CHANNEL)
+  if (it == m_channels.end())
     return false;
-  number = std::to_string(it->second.GetNum());
-  if (it->second.GetNumMinor() != 0)
-    number += "." + std::to_string(it->second.GetNumMinor());
+  byId = false;
+  if (it->second.GetNum() != 0 && it->second.GetNum() < UNNUMBERED_CHANNEL)
+  {
+    ref = std::to_string(it->second.GetNum());
+    if (it->second.GetNumMinor() != 0)
+      ref += "." + std::to_string(it->second.GetNumMinor());
+    return true;
+  }
+  if (m_whepNoIdPath)
+    return false;
+  ref = "id-" + std::to_string(channelId);
+  byId = true;
   return true;
 }
 
@@ -3628,9 +3654,10 @@ void CTvheadend::WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId)
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (uint32_t id : m_channelTuningPredictor.PredictAdjacentChannelIds(fromChannelId, toChannelId))
     {
-      std::string number;
-      if (id != toChannelId && static_cast<int>(numbers.size()) < maxPrepared && WhepChannelNumber(id, number))
-        numbers.push_back(number);
+      std::string ref;
+      bool byId;
+      if (id != toChannelId && static_cast<int>(numbers.size()) < maxPrepared && WhepChannelRef(id, ref, byId))
+        numbers.push_back(ref);
     }
   }
   m_whep->Prepare(numbers);
@@ -3774,7 +3801,8 @@ PVR_ERROR CTvheadend::CallChannelMenuHook(const kodi::addon::PVRMenuhook& menuho
 bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
 {
   std::string number;
-  if (!WhepChannelNumber(chn.GetUniqueId(), number))
+  bool byId = false;
+  if (!WhepChannelRef(chn.GetUniqueId(), number, byId))
   {
     Logger::Log(LogLevel::LEVEL_INFO, "whep: channel %u has no usable channel number, using HTSP",
                 chn.GetUniqueId());
@@ -3797,6 +3825,20 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
       // Kodi is closing the player: nothing to fall back to
       Logger::Log(LogLevel::LEVEL_INFO, "whep: open of channel %s aborted", number.c_str());
       m_whepAborted = true;
+      return false;
+    }
+    std::string le = whep->LastError();
+    for (char& c : le)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (byId && (le.find("http 404") != std::string::npos || le.find("unknown channel") != std::string::npos ||
+                 le.find("no such channel") != std::string::npos || le.find("not found") != std::string::npos))
+    {
+      // an older server: no id-<channel id> addressing
+      m_whepNoIdPath = true;
+      Logger::Log(LogLevel::LEVEL_INFO,
+                  "whep: the server does not know %s (older tvheadend), channels without a number use HTSP",
+                  number.c_str());
+      NotifyWhepFallback(chn.GetChannelName(), "the channel has no usable channel number");
       return false;
     }
     Logger::Log(LogLevel::LEVEL_WARNING, "whep: unable to stream channel %s, falling back to HTSP",

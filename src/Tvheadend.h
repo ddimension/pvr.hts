@@ -323,12 +323,15 @@ public:
   std::deque<DEMUX_PACKET*> m_aitReplay; // delivered ahead of the buffered packets
   void DropAITReplay();
   bool OpenWHEP(const kodi::addon::PVRChannel& chn);
-  bool WhepChannelNumber(uint32_t channelId, std::string& number);
+  bool HtspCanTimeshift();
+  bool WhepChannelRef(uint32_t channelId, std::string& ref, bool& byId);
   void WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId);
   /// WHEP could not be used: tell the user once (until WHEP works again) why HTSP is used
   void NotifyWhepFallback(const std::string& what, const std::string& reason);
   std::string SignalInfoText();
   std::atomic<bool> m_whepFallbackNotified{false};
+  std::atomic<int> m_loggedHtspCan{-1};
+  std::atomic<bool> m_whepNoIdPath{false}; // the server answered 404 for /whep/channel/id-<id> (older tvheadend)
   std::atomic<bool> m_powerSaving{false};
   std::atomic<int> m_epgMaxPastDays;
   uint32_t m_whepLastChannelId = 0;
