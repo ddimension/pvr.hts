@@ -1,3 +1,8 @@
+v22.90.4
+- WHEP: bandwidth feedback to the server (transport-wide congestion control, REMB as fallback); the server adapts the video bitrate and switches between passthrough and a transcoding profile when the bandwidth of the connection changes (Kodi sees the usual stream change)
+- WHEP: ICE/TURN servers announced by the server (Link rel=ice-server) are used
+- Shared WHEP client library updated to inputstream.whep 1.4.0
+
 v22.90.3
 - WHEP: MPEG-2 video passthrough (mpeg2video), seamless switching between H.264 and MPEG-2
 - WHEP: DVB subtitles and teletext of the service are delivered to Kodi (as with HTSP); AIT is delivered only where Kodi has a HbbTV codec
