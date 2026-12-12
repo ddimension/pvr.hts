@@ -2006,13 +2006,17 @@ PVR_ERROR CTvheadend::OnPowerSavingActivated()
   if (!m_whepActive)
     if (auto whep = Whep())
       whep->ExpireIdle(0);
-  if (!m_playingLiveStream)
-    for (auto* dmx : m_dmx)
-      dmx->Close();
-  else
-    for (auto* dmx : m_dmx)
-      if (dmx != m_dmx_active)
+  {
+    // OpenLiveStream picks / swaps m_dmx_active under m_mutex: the playing demuxer is never closed here
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    if (!m_playingLiveStream)
+      for (auto* dmx : m_dmx)
         dmx->Close();
+    else
+      for (auto* dmx : m_dmx)
+        if (dmx != m_dmx_active)
+          dmx->Close();
+  }
   Logger::Log(LogLevel::LEVEL_DEBUG, "power saving activated: idle subscriptions closed");
   return PVR_ERROR_NO_ERROR;
 }
@@ -3917,6 +3921,8 @@ bool CTvheadend::OpenLiveStream(const kodi::addon::PVRChannel& chn)
       return false; // an abort is not a failure of the transport: no HTSP subscription on a closing player
   }
 
+  // m_dmx_active is swapped under m_mutex (OnPowerSavingActivated closes all other demuxers)
+  std::lock_guard<std::recursive_mutex> lock(m_mutex);
   HTSPDemuxer* oldest = m_dmx[0];
 
   if (m_dmx.size() == 1)

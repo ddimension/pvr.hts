@@ -1,3 +1,7 @@
+v22.90.15
+- WHEP: whep-client 1.8.4 (no deadlock in the codec check of a tune, invalid audio clock rates ignored, session DELETE at close without a ticket request and bounded in time, no configured headers to another origin after a redirect)
+- Power saving: the playing demuxer is no longer closed when a channel switch runs at the same time (m_dmx_active under the mutex)
+
 v22.90.14
 - WHEP: the service / mux / network (provider) in the player process info are shown only for channels with exactly one service (with several services the client cannot know which one is playing); adapter and status unchanged
 
