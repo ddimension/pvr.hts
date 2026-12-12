@@ -1,6 +1,6 @@
 // whep-cli: test client for tvheadend WHEP (uses WHEPTransport, no Kodi dependencies)
 #include <cstdarg>
-#include "../../src/tvheadend/WHEPTransport.h"
+#include "WHEPTransport.h"
 
 #include <algorithm>
 #include <chrono>
@@ -626,6 +626,8 @@ static int RawMain(int argc, char** argv)
           printf("ZAP start event %.0f ms after the tune request\n", (g_rawStartUs - g_rawTuneUs) / 1000.0);
         }
       }
+      if (t.find("\"type\":\"reply\"") != std::string::npos && getenv("RAW_SHOW_REPLY"))
+        printf("REPLY %s\n", t.c_str());
       if (t.find("\"type\":\"descramble\"") != std::string::npos)
         printf("DESCRAMBLE EVENT: %s\n", t.c_str());
       if (t.find("\"type\":\"offer\"") != std::string::npos)
@@ -820,7 +822,18 @@ static int RawMain(int argc, char** argv)
       printf("TUNE %s\n", tunes[nextTune].c_str());
       if (nextTune == 0)
         g_rawTuneUs = WHEPTransport::NowUs();
-      dc->send(std::string("{\"id\":") + std::to_string(10 + nextTune) + ",\"type\":\"tune\",\"channel\":\"" + tunes[nextTune] + "\"}");
+      {
+        // RAW_TUNE entry "channel" or "channel|profile" (control channel tune.profile)
+        std::string ch = tunes[nextTune], prof;
+        size_t bar = ch.find('|');
+        if (bar != std::string::npos)
+        {
+          prof = ch.substr(bar + 1);
+          ch = ch.substr(0, bar);
+        }
+        dc->send(std::string("{\"id\":") + std::to_string(10 + nextTune) + ",\"type\":\"tune\",\"channel\":\"" + ch + "\"" +
+                 (bar != std::string::npos ? ",\"profile\":\"" + prof + "\"" : std::string()) + "}");
+      }
       nextTune++;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

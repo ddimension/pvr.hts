@@ -11,13 +11,14 @@ set(DEPS "$ENV{WHEP_DEPS_PREFIX}" CACHE PATH "static deps prefix (ci/build-deps.
 set(KODI "$ENV{KODI_DEVKIT_INCLUDE}" CACHE PATH "Kodi addon dev kit headers")
 find_package(Threads REQUIRED)
 set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../src/tvheadend)
+set(WHEPLIB ${CMAKE_CURRENT_SOURCE_DIR}/../../lib/whep-client-src/lib/whep-client CACHE PATH "whep-client (inputstream.whep submodule)")
 # the demuxer is compiled from copies: its quoted #include "InstanceSettings.h" must find the stub, not the addon's
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
-foreach(f WHEPDemuxer.cpp WHEPDemuxer.h WHEPTransport.h IHTSPDemuxPacketHandler.h)
+foreach(f WHEPDemuxer.cpp WHEPDemuxer.h IHTSPDemuxPacketHandler.h)
   add_custom_command(OUTPUT ${GEN}/${f} COMMAND ${CMAKE_COMMAND} -E copy ${SRC}/${f} ${GEN}/${f} DEPENDS ${SRC}/${f})
 endforeach()
-add_executable(whep-demux-test main.cpp ${GEN}/WHEPDemuxer.cpp ${SRC}/WHEPTransport.cpp ${SRC}/utilities/Logger.cpp)
-target_include_directories(whep-demux-test PRIVATE ${GEN} ${CMAKE_CURRENT_SOURCE_DIR}/stubs ${DEPS}/include ${KODI} ${SRC})
+add_executable(whep-demux-test main.cpp ${GEN}/WHEPDemuxer.cpp ${WHEPLIB}/WHEPTransport.cpp ${SRC}/utilities/Logger.cpp)
+target_include_directories(whep-demux-test PRIVATE ${GEN} ${CMAKE_CURRENT_SOURCE_DIR}/stubs ${DEPS}/include ${KODI} ${SRC} ${WHEPLIB})
 target_compile_options(whep-demux-test PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(whep-demux-test PRIVATE
   ${DEPS}/lib/libdatachannel.a ${DEPS}/lib/libjuice.a ${DEPS}/lib/libsrtp2.a ${DEPS}/lib/libusrsctp.a

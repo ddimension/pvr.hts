@@ -9,8 +9,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 set(DEPS "$ENV{WHEP_DEPS_PREFIX}" CACHE PATH "static deps prefix (ci/build-deps.sh linux-x86_64)")
 find_package(Threads REQUIRED)
-add_executable(whep-cli whep-cli.cpp ../../src/tvheadend/WHEPTransport.cpp)
-target_include_directories(whep-cli PRIVATE ${DEPS}/include)
+set(WHEPLIB ${CMAKE_CURRENT_SOURCE_DIR}/../../lib/whep-client-src/lib/whep-client CACHE PATH "whep-client (inputstream.whep submodule)")
+add_executable(whep-cli whep-cli.cpp ${WHEPLIB}/WHEPTransport.cpp)
+target_include_directories(whep-cli PRIVATE ${DEPS}/include ${WHEPLIB})
 target_compile_options(whep-cli PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(whep-cli PRIVATE
   ${DEPS}/lib/libdatachannel.a ${DEPS}/lib/libjuice.a ${DEPS}/lib/libsrtp2.a ${DEPS}/lib/libusrsctp.a

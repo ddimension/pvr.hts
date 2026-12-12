@@ -26,6 +26,14 @@ foreach(_lib datachannel juice srtp2 usrsctp ssl crypto)
   endif()
 endforeach()
 include_directories(${WHEP_DEPS_PREFIX}/include)
+# the shared WHEP client (RFC 9725 transport) is the library of the inputstream.whep git submodule
+if(NOT WHEP_COMMON_DIR)
+  set(WHEP_COMMON_DIR "${PROJECT_SOURCE_DIR}/lib/whep-client-src/lib/whep-client")
+endif()
+if(NOT EXISTS "${WHEP_COMMON_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "whep-client not found in ${WHEP_COMMON_DIR} (git submodule update --init --recursive)")
+endif()
+add_subdirectory(${WHEP_COMMON_DIR} whep-client)
 # keep every symbol of the static dependencies private to the addon
 add_compile_options(-fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections)
 
@@ -88,8 +96,6 @@ set(HTS_SOURCES_TVHEADEND
                 src/tvheadend/Subscription.h
                 src/tvheadend/WHEPDemuxer.cpp
                 src/tvheadend/WHEPDemuxer.h
-                src/tvheadend/WHEPTransport.cpp
-                src/tvheadend/WHEPTransport.h
                 src/tvheadend/TimeRecordings.cpp
                 src/tvheadend/TimeRecordings.h)
 
@@ -170,6 +176,7 @@ add_subdirectory(lib/libhts
                  lib/kissnet)
 
 set(DEPLIBS hts
+            whep-client
             ${WHEP_DEPS_PREFIX}/lib/libdatachannel.a
             ${WHEP_DEPS_PREFIX}/lib/libjuice.a
             ${WHEP_DEPS_PREFIX}/lib/libsrtp2.a
