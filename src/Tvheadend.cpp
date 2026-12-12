@@ -1773,6 +1773,11 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
   const int64_t start = tag.GetStartTime(), end = tag.GetEndTime();
   std::lock_guard<std::recursive_mutex> lock(m_mutex);
   const Recording* best = nullptr;
+  // the real start of the file if known: a recording can start late
+  const auto fileStart = [](const Recording& rec)
+  {
+    return rec.GetFilesStart() > 0 ? rec.GetFilesStart() : rec.GetStart() - rec.GetStartExtra() * 60;
+  };
   for (const auto& entry : m_recordings)
   {
     const Recording& rec = entry.second;
@@ -1782,9 +1787,12 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
     if (!m_settings->UseWHEP() && rec.GetState() != PVR_TIMER_STATE_COMPLETED && rec.GetState() != PVR_TIMER_STATE_RECORDING)
       continue;
     const bool sameEvent = rec.GetEventId() != 0 && rec.GetEventId() == tag.GetUniqueBroadcastId();
-    const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() &&
-                        rec.GetStart() - rec.GetStartExtra() * 60 <= start + 120 &&
-                        (rec.GetState() == PVR_TIMER_STATE_RECORDING || rec.GetStop() + rec.GetStopExtra() * 60 >= end - 120);
+    // the real end of the file, or the scheduled one while it still records
+    const int64_t fileStop = rec.GetState() != PVR_TIMER_STATE_RECORDING && rec.GetFilesStop() > 0
+                                 ? rec.GetFilesStop()
+                                 : rec.GetStop() + rec.GetStopExtra() * 60;
+    const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() && fileStart(rec) <= start + 120 &&
+                        fileStop >= end - 120;
     if (sameEvent || covers)
     {
       best = &rec;
@@ -1796,8 +1804,7 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
     return false;
   id = best->GetId();
   title = best->GetTitle();
-  const int64_t fileStart = best->GetStart() - best->GetStartExtra() * 60;
-  offsetMs = std::max<int64_t>(0, (start - fileStart) * 1000);
+  offsetMs = std::max<int64_t>(0, (start - fileStart(*best)) * 1000);
   return true;
 }
 
@@ -3774,7 +3781,7 @@ std::string CTvheadend::SignalInfoText()
   if (!sig.GetAdapterStatus().empty())
     t += "Status: " + sig.GetAdapterStatus() + "\n";
   t += "Signal: " + pct(sig.GetSignal()) + "\nSNR: " + pct(sig.GetSNR()) + "\n";
-  snprintf(buf, sizeof(buf), "BER: %d\nUNC: %d\n", sig.GetBER(), sig.GetUNC());
+  snprintf(buf, sizeof(buf), "BER: %ld\nUNC: %ld\n", sig.GetBER(), sig.GetUNC());
   t += buf;
   if (di.GetCAID() != 0 || di.GetECMTime() != 0)
   {
@@ -3902,6 +3909,7 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
 bool CTvheadend::OpenLiveStream(const kodi::addon::PVRChannel& chn)
 {
   m_whepActive = false;
+  m_retuneRequested = false; // meant for the previous stream
   if (m_settings->UseWHEP())
   {
     DropAITReplay();
