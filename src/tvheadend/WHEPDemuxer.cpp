@@ -583,7 +583,53 @@ std::string WHEPDemuxer::LastError()
 // not part of the WHEP events.
 PVR_ERROR WHEPDemuxer::CurrentSignal(kodi::addon::PVRSignalStatus& sig)
 {
+  // received bitrate / video loss of the last sampling interval (>= 1 s) from the transport statistics
+  const std::shared_ptr<whep::WHEPTransport> tr = Tr();
+  whep::Stats st;
+  if (tr)
+    st = tr->GetStats();
   std::lock_guard<std::mutex> lk(m_infoMutex);
+  if (tr)
+  {
+    const uint64_t bytes = st.video.rtpBytes + st.audio.rtpBytes + st.mpv.rtpBytes + st.mp2t.rtpBytes;
+    const uint64_t rx = st.video.rtpPackets + st.mpv.rtpPackets + st.mp2t.rtpPackets;
+    const uint64_t lost = st.video.lost + st.mpv.lost + st.mp2t.lost;
+    const auto now = std::chrono::steady_clock::now();
+    const double dt = std::chrono::duration<double>(now - m_rateT).count();
+    if (m_rateT.time_since_epoch().count() == 0 || bytes < m_rateBytes || rx < m_rateRx)
+    {
+      m_rateT = now; // first sample, or a new session (counters restarted)
+      m_rateBytes = bytes;
+      m_rateRx = rx;
+      m_rateLost = lost;
+      m_rateMbit = -1.0;
+    }
+    else if (dt >= 1.0)
+    {
+      m_rateMbit = (bytes - m_rateBytes) * 8.0 / dt / 1e6;
+      const uint64_t dr = rx - m_rateRx, dl = lost - m_rateLost;
+      m_ratePct = dr + dl ? 100.0 * dl / (dr + dl) : 0.0;
+      m_rateT = now;
+      m_rateBytes = bytes;
+      m_rateRx = rx;
+      m_rateLost = lost;
+    }
+  }
+  sig.SetAdapterName("WHEP");
+  if (!m_svcName.empty())
+    sig.SetServiceName(m_svcName);
+  if (!m_svcMux.empty())
+    sig.SetMuxName(m_svcMux);
+  if (!m_svcNet.empty())
+    sig.SetProviderName(m_svcNet);
+  if (m_rateMbit >= 0.0)
+  {
+    char b[96];
+    snprintf(b, sizeof(b), "OK \xC2\xB7 %.1f Mbit/s \xC2\xB7 loss %.1f %%", m_rateMbit, m_ratePct);
+    sig.SetAdapterStatus(b);
+  }
+  else
+    sig.SetAdapterStatus("OK");
   if (!m_sigValid)
     return PVR_ERROR_NO_ERROR;
   const whep::SignalEvent& e = m_sig;
@@ -596,6 +642,17 @@ PVR_ERROR WHEPDemuxer::CurrentSignal(kodi::addon::PVRSignalStatus& sig)
   if (e.unc != -2)
     sig.SetUNC(e.unc);
   return PVR_ERROR_NO_ERROR;
+}
+
+void WHEPDemuxer::SetServiceInfo(const std::string& service, const std::string& mux,
+                                 const std::string& network)
+{
+  std::lock_guard<std::mutex> lk(m_infoMutex);
+  m_svcName = service;
+  m_svcMux = mux;
+  m_svcNet = network;
+  m_rateT = {}; // restart the bitrate sampling for the new channel
+  m_rateMbit = -1.0;
 }
 
 PVR_ERROR WHEPDemuxer::CurrentDescrambleInfo(kodi::addon::PVRDescrambleInfo& info)

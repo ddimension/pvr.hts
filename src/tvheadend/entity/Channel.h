@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace tvheadend
 {
@@ -60,6 +61,14 @@ public:
   const std::string& GetIcon() const { return m_icon; }
   void SetIcon(const std::string& icon) { m_icon = icon; }
 
+  /// "network/mux/service" parts of the tvheadend service nicename (channelAdd services[].name)
+  struct ServiceName
+  {
+    std::string network, mux, service;
+  };
+  const std::vector<ServiceName>& GetServiceNames() const { return m_serviceNames; }
+  void SetServiceNames(std::vector<ServiceName> names) { m_serviceNames = std::move(names); }
+
   int32_t GetProviderUid() const { return m_providerUid; }
   void SetProviderUid(int32_t providerUid) { m_providerUid = providerUid; }
 
@@ -71,6 +80,7 @@ private:
   std::string m_name;
   std::string m_icon;
   int32_t m_providerUid{PVR_PROVIDER_INVALID_UID};
+  std::vector<ServiceName> m_serviceNames;
 };
 } // namespace entity
 } // namespace tvheadend

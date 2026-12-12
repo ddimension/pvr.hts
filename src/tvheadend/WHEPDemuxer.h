@@ -80,6 +80,8 @@ public:
   /// HTSPDemuxer::CurrentSignal / CurrentDescrambleInfo)
   PVR_ERROR CurrentSignal(kodi::addon::PVRSignalStatus& sig);
   PVR_ERROR CurrentDescrambleInfo(kodi::addon::PVRDescrambleInfo& info);
+  /// Names of the channel to be tuned next (from the HTSP channelAdd services), shown in the signal info
+  void SetServiceInfo(const std::string& service, const std::string& mux, const std::string& network);
   /// Re-tune the playing channel: a new session (the supervisor reconnects it)
   void Retune();
   /// Reason of the last failed Open() (for the notification that tells why HTSP is used)
@@ -213,6 +215,11 @@ private:
   std::mutex m_infoMutex; // last signal / descramble event, last error
   whep::SignalEvent m_sig;
   bool m_sigValid = false;
+  std::string m_svcName, m_svcMux, m_svcNet; ///< m_infoMutex
+  // bitrate / loss of the last sampling interval (CurrentSignal), m_infoMutex
+  std::chrono::steady_clock::time_point m_rateT;
+  uint64_t m_rateBytes = 0, m_rateRx = 0, m_rateLost = 0;
+  double m_rateMbit = -1.0, m_ratePct = 0.0;
   whep::DescrambleEvent m_desc;
   bool m_descValid = false;
   std::string m_lastError;

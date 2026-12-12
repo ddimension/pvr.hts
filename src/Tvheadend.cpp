@@ -2781,10 +2781,34 @@ void CTvheadend::ParseChannelAddOrUpdate(htsmsg_t* msg, bool bAdd)
   {
     htsmsg_field_t* f = nullptr;
     uint32_t caid = 0;
+    std::vector<Channel::ServiceName> svcNames;
     HTSMSG_FOREACH(f, list)
     {
       if (f->hmf_type != HMF_MAP)
         continue;
+
+      /* Service nicename "network/mux/service" (for the WHEP signal info) */
+      if (const char* nn = htsmsg_get_str(&f->hmf_msg, "name"))
+      {
+        const std::string n{nn};
+        Channel::ServiceName sn;
+        const size_t first = n.find('/');
+        const size_t last = n.rfind('/');
+        if (first == std::string::npos)
+          sn.service = n;
+        else if (first == last)
+        {
+          sn.network = n.substr(0, first);
+          sn.service = n.substr(first + 1);
+        }
+        else
+        {
+          sn.network = n.substr(0, first);
+          sn.mux = n.substr(first + 1, last - first - 1);
+          sn.service = n.substr(last + 1);
+        }
+        svcNames.push_back(std::move(sn));
+      }
 
       /* Channel type */
       if (!htsmsg_get_u32(&f->hmf_msg, "content", &u32))
@@ -2821,6 +2845,7 @@ void CTvheadend::ParseChannelAddOrUpdate(htsmsg_t* msg, bool bAdd)
     }
 
     channel.SetCaid(caid);
+    channel.SetServiceNames(std::move(svcNames));
   }
 
   /* Update Kodi */
@@ -3817,6 +3842,28 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
     whep->SetHttpFn(KodiHttp);
     std::lock_guard<std::mutex> lk(m_whepPtrMutex);
     m_whep = whep;
+  }
+  {
+    // service / mux / network names of the channel for the signal info (the server sends no source info)
+    std::string svc, mux, net;
+    auto add = [](std::string& list, const std::string& v)
+    {
+      if (v.empty() || (", " + list + ", ").find(", " + v + ", ") != std::string::npos)
+        return;
+      list += (list.empty() ? "" : ", ") + v;
+    };
+    {
+      std::lock_guard<std::recursive_mutex> lock(m_mutex);
+      auto it = m_channels.find(chn.GetUniqueId());
+      if (it != m_channels.end())
+        for (const auto& s : it->second.GetServiceNames())
+        {
+          add(svc, s.service);
+          add(mux, s.mux);
+          add(net, s.network);
+        }
+    }
+    whep->SetServiceInfo(svc, mux, net);
   }
   if (!whep->Open(number))
   {
