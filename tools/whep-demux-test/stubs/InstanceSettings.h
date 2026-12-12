@@ -1,0 +1,21 @@
+// Host test stub of the addon's InstanceSettings (only what WHEPDemuxer uses).
+#pragma once
+#include <string>
+namespace tvheadend
+{
+class InstanceSettings
+{
+public:
+  std::string host = "127.0.0.1", user, pass, lang;
+  int port = 9981;
+  bool encrypt = true, allTracks = true;
+  bool GetUseHTTPS() const { return false; }
+  std::string GetHostname() const { return host; }
+  int GetPortHTTP() const { return port; }
+  std::string GetUsername() const { return user; }
+  std::string GetPassword() const { return pass; }
+  bool WhepEncrypt() const { return encrypt; }
+  bool WhepAudioTracks() const { return allTracks; }
+  std::string WhepAudioLang() const { return lang; }
+};
+} // namespace tvheadend
