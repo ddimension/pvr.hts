@@ -1,3 +1,12 @@
+v22.90.2
+- WHEP: signal quality and descrambling (ECM) information in the codec info, from the server events
+- WHEP: the streaming profile setting is passed to the server (empty = auto)
+- WHEP: A/V sync is aligned by arrival time if the RTCP sender reports of the tracks disagree (cameras)
+- Settings without effect with the WHEP transport are hidden, help texts added; a notification tells why HTSP is used when WHEP cannot be used
+- Power saving: the idle WHEP session and lingering subscriptions are closed; EPG max past days is applied; ended EPG entries cannot be recorded
+- Channel menu: "Signal info" and "Re-tune channel"
+- The WHEP client is shared with inputstream.whep (git submodule); requires inputstream.whep 1.2.0
+
 v22.90.1
 - Add WHEP (WebRTC) transport for live TV, timeshift and recordings with a Tvheadend server that provides WHEP
 - Requires the inputstream.whep add-on (1.1.0), which plays recordings and timeshift over WHEP; it is installed automatically as a dependency
