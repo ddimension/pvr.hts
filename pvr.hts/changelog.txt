@@ -1,6 +1,6 @@
 v22.90.1
 - Add WHEP (WebRTC) transport for live TV, timeshift and recordings with a Tvheadend server that provides WHEP
-- Recordings and timeshift are played by the optional inputstream.whep add-on
+- Requires the inputstream.whep add-on (1.1.0), which plays recordings and timeshift over WHEP; it is installed automatically as a dependency
 - Version scheme 22.90.x: sorts above the official 22.x.y releases of the Kodi repository
 
 v22.9.8

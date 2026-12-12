@@ -411,8 +411,11 @@ struct HtspClient
 // ---------------------------------------------------------------------------------------------
 namespace
 {
+static std::atomic<int64_t> g_rawStartUs{0}; ///< first start event after the tune request
+static std::atomic<int64_t> g_rawTuneUs{0}; ///< steady clock us of the (first) RAW_TUNE request, 0 none
 struct RawStat
 {
+  int64_t tuneFirstUs = 0; ///< first packet after the tune request (us after it)
   std::mutex mu;
   FILE* f = nullptr;
   uint64_t packets = 0, bytes = 0, markers = 0, seqGaps = 0, lost = 0, badTs = 0, extPkts = 0, mpvT = 0, mpvS = 0, mpvB = 0;
@@ -466,6 +469,12 @@ static bool ParseRtp(const rtc::binary& m, RtpView& v)
 
 static void RawSeq(RawStat& st, const RtpView& v)
 {
+  if (int64_t t = g_rawTuneUs.load(); t && g_rawStartUs.load() && !st.tuneFirstUs)
+  {
+    int64_t d = WHEPTransport::NowUs() - t;
+    if (d > 0)
+      st.tuneFirstUs = d;
+  }
   if (st.lastSeq >= 0)
   {
     int gap = (v.seq - st.lastSeq - 1) & 0xffff;
@@ -609,7 +618,14 @@ static int RawMain(int argc, char** argv)
       const std::string& t = std::get<std::string>(m);
       { std::lock_guard<std::mutex> lk(ctlMu); ctl += t + "\n"; }
       if (t.find("\"type\":\"start\"") != std::string::npos)
+      {
         printf("START EVENT: %s\n", t.c_str());
+        if (g_rawTuneUs.load() && !g_rawStartUs.load())
+        {
+          g_rawStartUs = WHEPTransport::NowUs();
+          printf("ZAP start event %.0f ms after the tune request\n", (g_rawStartUs - g_rawTuneUs) / 1000.0);
+        }
+      }
       if (t.find("\"type\":\"descramble\"") != std::string::npos)
         printf("DESCRAMBLE EVENT: %s\n", t.c_str());
       if (t.find("\"type\":\"offer\"") != std::string::npos)
@@ -802,6 +818,8 @@ static int RawMain(int argc, char** argv)
     {
       snap("before tune");
       printf("TUNE %s\n", tunes[nextTune].c_str());
+      if (nextTune == 0)
+        g_rawTuneUs = WHEPTransport::NowUs();
       dc->send(std::string("{\"id\":") + std::to_string(10 + nextTune) + ",\"type\":\"tune\",\"channel\":\"" + tunes[nextTune] + "\"}");
       nextTune++;
     }
@@ -810,6 +828,8 @@ static int RawMain(int argc, char** argv)
   for (RawStat* s : {&h264, &mpv, &mp2t})
   {
     std::lock_guard<std::mutex> lk(s->mu);
+    if (s->tuneFirstUs)
+      printf("ZAP %s first packet %.0f ms after the tune request\n", s->name.c_str(), s->tuneFirstUs / 1000.0);
     printf("%-5s pt %d packets %llu bytes %llu markers %llu seq-gaps %llu lost %llu", s->name.c_str(), s->pt,
            (unsigned long long)s->packets, (unsigned long long)s->bytes, (unsigned long long)s->markers,
            (unsigned long long)s->seqGaps, (unsigned long long)s->lost);

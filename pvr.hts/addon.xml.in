@@ -5,7 +5,7 @@
   name="Tvheadend HTSP Client"
   provider-name="Adam Sutton, Sam Stenvall, Lars Op den Kamp, Kai Sommerfeld">
   <requires>@ADDON_DEPENDS@
-    <import addon="inputstream.whep" version="1.0.0" optional="true"/>
+    <import addon="inputstream.whep" version="1.1.0"/>
   </requires>
   <extension
     point="kodi.pvrclient"
