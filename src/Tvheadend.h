@@ -229,6 +229,12 @@ public:
   bool HasCapability(const std::string& capability) const;
   PVR_ERROR OnSystemSleep() override;
   PVR_ERROR OnSystemWake() override;
+  PVR_ERROR OnPowerSavingActivated() override;
+  PVR_ERROR OnPowerSavingDeactivated() override;
+  PVR_ERROR IsEPGTagRecordable(const kodi::addon::PVREPGTag& tag, bool& isRecordable) override;
+  PVR_ERROR SetEPGMaxPastDays(int pastDays) override;
+  PVR_ERROR CallChannelMenuHook(const kodi::addon::PVRMenuhook& menuhook,
+                                const kodi::addon::PVRChannel& item) override;
 
   /*
    * Demuxer
@@ -304,6 +310,12 @@ public:
   bool OpenWHEP(const kodi::addon::PVRChannel& chn);
   bool WhepChannelNumber(uint32_t channelId, std::string& number);
   void WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId);
+  /// WHEP could not be used: tell the user once (until WHEP works again) why HTSP is used
+  void NotifyWhepFallback(const std::string& what, const std::string& reason);
+  std::string SignalInfoText();
+  std::atomic<bool> m_whepFallbackNotified{false};
+  std::atomic<bool> m_powerSaving{false};
+  std::atomic<int> m_epgMaxPastDays;
   uint32_t m_whepLastChannelId = 0;
   bool m_whepAborted = false; // the last OpenWHEP ended by an abort (OpenLiveStream's thread only)
   std::map<int64_t, std::shared_ptr<tvheadend::HTSPVFS>> m_vfs;

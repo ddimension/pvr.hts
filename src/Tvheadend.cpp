@@ -22,6 +22,7 @@
 #include "tvheadend/utilities/Utilities.h"
 
 #include "kodi/General.h"
+#include "kodi/gui/dialogs/TextViewer.h"
 #include "kodi/Network.h"
 #include "kodi/tools/StringUtils.h"
 
@@ -34,6 +35,12 @@
 using namespace tvheadend;
 using namespace tvheadend::entity;
 using namespace tvheadend::utilities;
+
+namespace
+{
+constexpr unsigned int HOOK_SIGNAL_INFO = 1; ///< channel menu: signal and descramble info of the playing channel
+constexpr unsigned int HOOK_RETUNE = 2; ///< channel menu: re-tune the playing channel
+} // namespace
 
 CTvheadend::CTvheadend(const kodi::addon::IInstanceInfo& instance)
   : kodi::addon::CInstancePVRClient(instance),
@@ -49,6 +56,9 @@ CTvheadend::CTvheadend(const kodi::addon::IInstanceInfo& instance)
     m_epgMaxDays(EpgMaxFutureDays()),
     m_playingLiveStream(false)
 {
+  m_epgMaxPastDays = EpgMaxPastDays();
+  AddMenuHook(kodi::addon::PVRMenuhook(HOOK_SIGNAL_INFO, 30520, PVR_MENUHOOK_CHANNEL));
+  AddMenuHook(kodi::addon::PVRMenuhook(HOOK_RETUNE, 30521, PVR_MENUHOOK_CHANNEL));
   m_dmx.reserve(m_settings->GetTotalTuners());
   for (int i = 0; i < 1 || i < m_settings->GetTotalTuners(); i++)
   {
@@ -929,7 +939,10 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
   if (!m_settings->UseWHEP())
     return PVR_ERROR_NOT_IMPLEMENTED;
   if (m_settings->GetUseHTTPS())
-    return PVR_ERROR_NOT_IMPLEMENTED; // the WHEP transport is plain HTTP only
+  {
+    NotifyWhepFallback(recording.GetTitle(), "the WHEP transport is plain HTTP only");
+    return PVR_ERROR_NOT_IMPLEMENTED;
+  }
 
   std::string version;
   bool enabled = false;
@@ -937,13 +950,17 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
   {
     Logger::Log(LogLevel::LEVEL_INFO, "whep: inputstream.whep is not installed or disabled, recording %s uses HTSP",
                 recording.GetRecordingId().c_str());
+    NotifyWhepFallback(recording.GetTitle(), "the add-on inputstream.whep is not installed or disabled");
     return PVR_ERROR_NOT_IMPLEMENTED;
   }
 
   // the recording is addressed by its HTSP dvr entry id
   const std::string id = recording.GetRecordingId();
   if (id.empty() || id.find_first_not_of("0123456789") != std::string::npos)
+  {
+    NotifyWhepFallback(recording.GetTitle(), "the recording has no usable id");
     return PVR_ERROR_NOT_IMPLEMENTED;
+  }
 
   std::string url = "http://" + m_settings->GetHostname() + ":" + std::to_string(m_settings->GetPortHTTP());
   if (m_settings->GetHostname().find(':') != std::string::npos)
@@ -961,6 +978,8 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
     properties.emplace_back("inputstream.whep.user", m_settings->GetUsername());
     properties.emplace_back("inputstream.whep.pass", m_settings->GetPassword());
   }
+  properties.emplace_back("inputstream.whep.profile",
+                          m_settings->GetStreamingProfile().empty() ? "auto" : m_settings->GetStreamingProfile());
   properties.emplace_back("inputstream.whep.encrypt", m_settings->WhepEncrypt() ? "true" : "false");
   properties.emplace_back("inputstream.whep.audio_tracks", m_settings->WhepAudioTracks() ? "all" : "best");
   std::string lang = m_settings->WhepAudioLang();
@@ -1628,6 +1647,13 @@ void CTvheadend::CreateEvent(const Event& event, kodi::addon::PVREPGTag& epg)
 
 void CTvheadend::TransferEvent(const Event& event, EPG_EVENT_STATE state)
 {
+  // Kodi's EPG time frame: events that ended before "now - past days" are of no interest (the server sends them
+  // regardless: it knows nothing about the client's frame)
+  const int pastDays = m_epgMaxPastDays;
+  if (state != EPG_EVENT_DELETED && pastDays > EPG_TIMEFRAME_UNLIMITED &&
+      event.GetStop() < std::time(nullptr) - pastDays * int64_t(24 * 60 * 60))
+    return;
+
   /* Build */
   kodi::addon::PVREPGTag tag;
   CreateEvent(event, tag);
@@ -1687,6 +1713,8 @@ PVR_ERROR CTvheadend::GetEPGForChannel(int channelUid,
     {
       if (ParseEvent(&f->hmf_msg, true, event))
       {
+        if (event.GetStop() < start)
+          continue; // before the time frame Kodi asked for
         /* Callback. */
         TransferEvent(results, event);
         ++n;
@@ -1696,6 +1724,25 @@ PVR_ERROR CTvheadend::GetEPGForChannel(int channelUid,
   htsmsg_destroy(msg);
   Logger::Log(LogLevel::LEVEL_DEBUG, "get epg channel %d events %d", channelUid, n);
 
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR CTvheadend::SetEPGMaxPastDays(int iPastDays)
+{
+  // the server has no "past" limit for the EPG; it is applied to the events handed to Kodi (TransferEvent)
+  if (m_epgMaxPastDays != iPastDays)
+  {
+    Logger::Log(LogLevel::LEVEL_DEBUG, "epg max past days: old = %d, new = %d", m_epgMaxPastDays.load(),
+                iPastDays);
+    m_epgMaxPastDays = iPastDays;
+  }
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR CTvheadend::IsEPGTagRecordable(const kodi::addon::PVREPGTag& tag, bool& isRecordable)
+{
+  // an event that has ended cannot be recorded (the server would reject the timer)
+  isRecordable = tag.GetEndTime() > std::time(nullptr);
   return PVR_ERROR_NO_ERROR;
 }
 
@@ -1815,6 +1862,34 @@ PVR_ERROR CTvheadend::OnSystemSleep()
 
   // close backend connection
   m_conn->OnSleep();
+  return PVR_ERROR_NO_ERROR;
+}
+
+// Power saving (screen saver / display off): nothing that is playing is touched and the HTSP connection stays
+// (EPG, timers and recordings go on). Idle resources go: the kept WHEP session and the lingering subscriptions of
+// predictive tuning. A new zap sets everything up again, the WHEP session is rebuilt by the next tune.
+PVR_ERROR CTvheadend::OnPowerSavingActivated()
+{
+  m_powerSaving = true;
+  if (!m_whepActive)
+    if (auto whep = Whep())
+      whep->ExpireIdle(0);
+  if (!m_playingLiveStream)
+    for (auto* dmx : m_dmx)
+      dmx->Close();
+  else
+    for (auto* dmx : m_dmx)
+      if (dmx != m_dmx_active)
+        dmx->Close();
+  Logger::Log(LogLevel::LEVEL_DEBUG, "power saving activated: idle subscriptions closed");
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR CTvheadend::OnPowerSavingDeactivated()
+{
+  m_powerSaving = false;
+  // the HTSP connection reconnects by itself; predictive tuning / the WHEP session come back with the next zap
+  Logger::Log(LogLevel::LEVEL_DEBUG, "power saving deactivated");
   return PVR_ERROR_NO_ERROR;
 }
 
@@ -2053,7 +2128,9 @@ void CTvheadend::CloseExpiredSubscriptions()
   // the WHEP session is kept for quick zapping, but not forever
   if (!m_whepActive)
     if (auto whep = Whep())
-      whep->ExpireIdle(m_settings->GetPretunerEnabled() ? std::max(5, m_settings->GetPreTunerCloseDelay()) : 30);
+      whep->ExpireIdle(m_powerSaving ? 0
+                       : m_settings->GetPretunerEnabled() ? std::max(5, m_settings->GetPreTunerCloseDelay())
+                                                          : 30);
 
   // predictive tuning active?
   if (m_dmx.size() > 1)
@@ -3404,6 +3481,11 @@ bool CTvheadend::WhepChannelNumber(uint32_t channelId, std::string& number)
  * switch as for HTSP): at most total_tuners - 1 neighbours, from the same predictor as for HTSP. */
 void CTvheadend::WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId)
 {
+  if (m_powerSaving)
+  {
+    m_whep->Prepare({});
+    return;
+  }
   const int maxPrepared = m_settings->GetPretunerEnabled() ? m_settings->GetTotalTuners() - 1 : 0;
   if (maxPrepared <= 0)
   {
@@ -3451,6 +3533,97 @@ std::string CTvheadend::GetWhepTicket()
   return ticket;
 }
 
+void CTvheadend::NotifyWhepFallback(const std::string& what, const std::string& reason)
+{
+  if (m_whepFallbackNotified.exchange(true))
+    return; // once until WHEP has worked again
+  const std::string r = reason.empty() ? "unknown reason" : reason;
+  kodi::QueueFormattedNotification(QUEUE_WARNING, kodi::addon::GetLocalizedString(30522).c_str(), what.c_str(),
+                                   r.c_str());
+}
+
+// text of the "Signal info" channel menu entry: the last signal / descramble data of the playing channel, from the
+// WHEP events or the HTSP subscription (the same data Kodi's codec info shows)
+std::string CTvheadend::SignalInfoText()
+{
+  if (!m_playingLiveStream)
+    return kodi::addon::GetLocalizedString(30525);
+  kodi::addon::PVRSignalStatus sig;
+  kodi::addon::PVRDescrambleInfo di;
+  if (m_whepActive)
+  {
+    m_whep->CurrentSignal(sig);
+    m_whep->CurrentDescrambleInfo(di);
+  }
+  else
+  {
+    m_dmx_active->CurrentSignal(sig);
+    m_dmx_active->CurrentDescrambleInfo(di);
+  }
+  auto pct = [](int v) { return std::to_string(v * 100 / 65535) + " %"; };
+  char buf[160];
+  std::string t = std::string("Transport: ") + (m_whepActive ? "WHEP (WebRTC)" : "HTSP") + "\n";
+  if (!sig.GetAdapterName().empty())
+    t += "Adapter: " + sig.GetAdapterName() + "\n";
+  if (!sig.GetServiceName().empty())
+    t += "Service: " + sig.GetServiceName() + "\n";
+  if (!sig.GetAdapterStatus().empty())
+    t += "Status: " + sig.GetAdapterStatus() + "\n";
+  t += "Signal: " + pct(sig.GetSignal()) + "\nSNR: " + pct(sig.GetSNR()) + "\n";
+  snprintf(buf, sizeof(buf), "BER: %d\nUNC: %d\n", sig.GetBER(), sig.GetUNC());
+  t += buf;
+  if (di.GetCAID() != 0 || di.GetECMTime() != 0)
+  {
+    snprintf(buf, sizeof(buf), "\nDescrambling\nCAID: 0x%04X  Provider: 0x%X  PID: %d\nECM time: %d ms  Hops: %d\n",
+             di.GetCAID(), di.GetProviderID(), di.GetPID(), di.GetECMTime(), di.GetHops());
+    t += buf;
+    if (!di.GetCardSystem().empty())
+      t += "Card system: " + di.GetCardSystem() + "\n";
+    if (!di.GetReader().empty())
+      t += "Reader: " + di.GetReader() + "\n";
+    if (!di.GetFrom().empty())
+      t += "From: " + di.GetFrom() + "\n";
+    if (!di.GetProtocol().empty())
+      t += "Protocol: " + di.GetProtocol() + "\n";
+  }
+  else
+    t += "\nNo descrambling info (free-to-air channel or no key yet)\n";
+  return t;
+}
+
+PVR_ERROR CTvheadend::CallChannelMenuHook(const kodi::addon::PVRMenuhook& menuhook,
+                                          const kodi::addon::PVRChannel& item)
+{
+  const bool playing = m_playingLiveStream && (m_whepActive ? m_whepLastChannelId == item.GetUniqueId()
+                                                   : m_dmx_active->GetChannelId() == item.GetUniqueId());
+  if (menuhook.GetHookId() == HOOK_SIGNAL_INFO)
+  {
+    if (!playing)
+    {
+      kodi::QueueNotification(QUEUE_INFO, "", kodi::addon::GetLocalizedString(30525));
+      return PVR_ERROR_NO_ERROR;
+    }
+    kodi::gui::dialogs::TextViewer::Show(item.GetChannelName(), SignalInfoText());
+    return PVR_ERROR_NO_ERROR;
+  }
+  if (menuhook.GetHookId() == HOOK_RETUNE)
+  {
+    if (!playing)
+    {
+      kodi::QueueNotification(QUEUE_INFO, "", kodi::addon::GetLocalizedString(30525));
+      return PVR_ERROR_NO_ERROR;
+    }
+    if (m_whepActive)
+      m_whep->Retune();
+    else if (!m_dmx_active->Open(m_dmx_active->GetChannelId(),
+                                 m_dmx.size() == 1 ? SUBSCRIPTION_WEIGHT_SERVERCONF : SUBSCRIPTION_WEIGHT_NORMAL))
+      return PVR_ERROR_SERVER_ERROR;
+    kodi::QueueNotification(QUEUE_INFO, "", kodi::addon::GetLocalizedString(30526));
+    return PVR_ERROR_NO_ERROR;
+  }
+  return PVR_ERROR_NOT_IMPLEMENTED;
+}
+
 bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
 {
   std::string number;
@@ -3458,6 +3631,7 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
   {
     Logger::Log(LogLevel::LEVEL_INFO, "whep: channel %u has no usable channel number, using HTSP",
                 chn.GetUniqueId());
+    NotifyWhepFallback(chn.GetChannelName(), "the channel has no usable channel number");
     return false;
   }
   std::shared_ptr<WHEPDemuxer> whep = Whep();
@@ -3479,8 +3653,10 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
     }
     Logger::Log(LogLevel::LEVEL_WARNING, "whep: unable to stream channel %s, falling back to HTSP",
                 number.c_str());
+    NotifyWhepFallback(chn.GetChannelName(), whep->LastError());
     return false;
   }
+  m_whepFallbackNotified = false; // WHEP works: the next fallback is news again
   WhepPrepare(m_whepLastChannelId ? m_whepLastChannelId : chn.GetUniqueId(), chn.GetUniqueId());
   m_whepLastChannelId = chn.GetUniqueId();
   return true;
@@ -3685,14 +3861,14 @@ PVR_ERROR CTvheadend::GetStreamProperties(std::vector<kodi::addon::PVRStreamProp
 PVR_ERROR CTvheadend::GetSignalStatus(int channelUid, kodi::addon::PVRSignalStatus& sig)
 {
   if (m_whepActive)
-    return PVR_ERROR_NOT_IMPLEMENTED;
+    return m_whep->CurrentSignal(sig);
   return m_dmx_active->CurrentSignal(sig);
 }
 
 PVR_ERROR CTvheadend::GetDescrambleInfo(int channelUid, kodi::addon::PVRDescrambleInfo& info)
 {
   if (m_whepActive)
-    return PVR_ERROR_NOT_IMPLEMENTED;
+    return m_whep->CurrentDescrambleInfo(info);
   return m_dmx_active->CurrentDescrambleInfo(info);
 }
 
