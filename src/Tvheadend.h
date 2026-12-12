@@ -33,6 +33,7 @@ extern "C"
 #include "kodi/addon-instance/PVR.h"
 #include "kodi/tools/Thread.h"
 
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -49,6 +50,7 @@ namespace tvheadend
 {
 class HTSPConnection;
 class HTSPDemuxer;
+class WHEPDemuxer;
 class HTSPVFS;
 class InstanceSettings;
 } // namespace tvheadend
@@ -110,6 +112,9 @@ public:
 
   PVR_ERROR GetRecordingsAmount(bool deleted, int& amount) override;
   PVR_ERROR GetRecordings(bool deleted, kodi::addon::PVRRecordingsResultSet& results) override;
+  PVR_ERROR GetRecordingStreamProperties(
+      const kodi::addon::PVRRecording& recording,
+      std::vector<kodi::addon::PVRStreamProperty>& properties) override;
   PVR_ERROR GetRecordingEdl(const kodi::addon::PVRRecording& rec,
                             std::vector<kodi::addon::PVREDLEntry>& edl) override;
   PVR_ERROR DeleteRecording(const kodi::addon::PVRRecording& rec) override;
@@ -141,6 +146,7 @@ private:
   uint32_t GetNextUnnumberedChannelNumber();
   std::string GetImageURL(const char* str);
   std::string GetStreamTicket(uint32_t channelId);
+  std::string GetWhepTicket();
 
   /**
    * Queries the server for available DVR configurations and populates m_dvrConfigs
@@ -238,9 +244,9 @@ public:
   PVR_ERROR GetStreamProperties(std::vector<kodi::addon::PVRStreamProperties>& streams) override;
   PVR_ERROR GetSignalStatus(int channelUid, kodi::addon::PVRSignalStatus& sig) override;
   PVR_ERROR GetDescrambleInfo(int channelUid, kodi::addon::PVRDescrambleInfo& info) override;
-  bool CanPauseStream() override { return HasCapability("timeshift"); }
+  bool CanPauseStream() override;
   void PauseStream(bool paused) override;
-  bool CanSeekStream() override { return HasCapability("timeshift"); }
+  bool CanSeekStream() override;
   bool IsTimeshifting();
   bool IsRealTimeStream() override;
 
@@ -284,9 +290,22 @@ public:
 
   std::vector<tvheadend::HTSPDemuxer*> m_dmx;
   tvheadend::HTSPDemuxer* m_dmx_active;
+  std::shared_ptr<tvheadend::WHEPDemuxer> m_whep; // WHEP (WebRTC) live stream transport, optional; created once (m_whepPtrMutex)
+  mutable std::mutex m_whepPtrMutex;
+  std::shared_ptr<tvheadend::WHEPDemuxer> Whep() const
+  {
+    std::lock_guard<std::mutex> lk(m_whepPtrMutex);
+    return m_whep;
+  }
+  std::atomic<bool> m_whepActive{false}; // the live stream currently runs over WHEP
   bool m_streamchange;
   std::deque<DEMUX_PACKET*> m_aitReplay; // delivered ahead of the buffered packets
   void DropAITReplay();
+  bool OpenWHEP(const kodi::addon::PVRChannel& chn);
+  bool WhepChannelNumber(uint32_t channelId, std::string& number);
+  void WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId);
+  uint32_t m_whepLastChannelId = 0;
+  bool m_whepAborted = false; // the last OpenWHEP ended by an abort (OpenLiveStream's thread only)
   std::map<int64_t, std::shared_ptr<tvheadend::HTSPVFS>> m_vfs;
 
   HTSPMessageQueue m_queue;

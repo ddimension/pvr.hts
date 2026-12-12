@@ -14,6 +14,21 @@ set(HTS_SOURCES src/addon.h
                 src/Tvheadend.cpp
                 src/Tvheadend.h)
 
+# WHEP (WebRTC) transport: static libdatachannel + OpenSSL (see build-deps.sh)
+if(DEFINED ENV{WHEP_DEPS_PREFIX})
+  set(WHEP_DEPS_PREFIX "$ENV{WHEP_DEPS_PREFIX}")
+elseif(NOT WHEP_DEPS_PREFIX)
+  set(WHEP_DEPS_PREFIX "${PROJECT_SOURCE_DIR}/../deps/android-armv7")
+endif()
+foreach(_lib datachannel juice srtp2 usrsctp ssl crypto)
+  if(NOT EXISTS "${WHEP_DEPS_PREFIX}/lib/lib${_lib}.a")
+    message(FATAL_ERROR "WHEP dependency lib${_lib}.a not found in ${WHEP_DEPS_PREFIX}/lib (run build-deps.sh)")
+  endif()
+endforeach()
+include_directories(${WHEP_DEPS_PREFIX}/include)
+# keep every symbol of the static dependencies private to the addon
+add_compile_options(-fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections)
+
 set(HTS_SOURCES_AAC
                 src/aac/BitStream.cpp
                 src/aac/BitStream.h
@@ -71,6 +86,10 @@ set(HTS_SOURCES_TVHEADEND
                 src/tvheadend/Profile.h
                 src/tvheadend/Subscription.cpp
                 src/tvheadend/Subscription.h
+                src/tvheadend/WHEPDemuxer.cpp
+                src/tvheadend/WHEPDemuxer.h
+                src/tvheadend/WHEPTransport.cpp
+                src/tvheadend/WHEPTransport.h
                 src/tvheadend/TimeRecordings.cpp
                 src/tvheadend/TimeRecordings.h)
 
@@ -150,8 +169,16 @@ list(APPEND HTS_SOURCES
 add_subdirectory(lib/libhts
                  lib/kissnet)
 
-set(DEPLIBS hts)
+set(DEPLIBS hts
+            ${WHEP_DEPS_PREFIX}/lib/libdatachannel.a
+            ${WHEP_DEPS_PREFIX}/lib/libjuice.a
+            ${WHEP_DEPS_PREFIX}/lib/libsrtp2.a
+            ${WHEP_DEPS_PREFIX}/lib/libusrsctp.a
+            ${WHEP_DEPS_PREFIX}/lib/libssl.a
+            ${WHEP_DEPS_PREFIX}/lib/libcrypto.a)
 
 build_addon(pvr.hts HTS DEPLIBS)
+
+target_link_libraries(pvr.hts -Wl,--exclude-libs,ALL -Wl,--gc-sections)
 
 include(CPack)

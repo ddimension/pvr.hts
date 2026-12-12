@@ -63,8 +63,15 @@ public:
                         int iResponseTimeout = -1);
 
   int GetProtocol() const;
+  /// the HTSP session is registered (false while the connection is down / reconnecting)
+  bool IsReady() const
+  {
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    return m_ready;
+  }
 
   std::string GetWebURL(const char* fmt, ...) const;
+  std::string GetWebRoot() const { return m_webRoot; }
 
   std::string GetServerName() const;
   std::string GetServerVersion() const;
