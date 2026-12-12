@@ -22,7 +22,6 @@ const std::string DEFAULT_HOST = "127.0.0.1";
 const bool DEFAULT_USE_HTTPS = false;
 const int DEFAULT_HTTP_PORT = 9981;
 const int DEFAULT_HTSP_PORT = 9982;
-const int DEFAULT_HTSPS_PORT = 9444; // tvheadend docs/markdown/tls.md
 const int DEFAULT_HTTPS_PORT = 9443;
 const std::string DEFAULT_USERNAME = "";
 const std::string DEFAULT_PASSWORD = "";
@@ -84,13 +83,17 @@ void InstanceSettings::ReadSettings()
   SetPortHTSP(ReadIntSetting("htsp_port", DEFAULT_HTSP_PORT));
   SetPortHTTP(ReadIntSetting("http_port", DEFAULT_HTTP_PORT));
   SetUseHTTPS(ReadBoolSetting("https", DEFAULT_USE_HTTPS));
-  m_bUseTLS = ReadBoolSetting("tls", false);
-  m_iPortHTSPS = ReadIntSetting("htsps_port", DEFAULT_HTSPS_PORT);
+  {
+    const int enc = ReadIntSetting("encryption", static_cast<int>(Encryption::IF_OFFERED));
+    m_encryption = enc <= 0 ? Encryption::OFF : (enc >= 2 ? Encryption::REQUIRED : Encryption::IF_OFFERED);
+  }
+  m_strTlsFingerprint = ReadStringSetting("tls_fingerprint", "");
   m_iPortHTTPS = ReadIntSetting("https_port", DEFAULT_HTTPS_PORT);
   m_bTlsVerify = ReadBoolSetting("tls_verify", true);
   m_strTlsTrustedPem = ReadStringSetting("tls_ca", "");
   if (m_strTlsTrustedPem.compare(0, 10, "special://") == 0) // the file browser may return Kodi paths
     m_strTlsTrustedPem = kodi::vfs::TranslateSpecialProtocol(m_strTlsTrustedPem);
+  MigrateSettings();
   SetUsername(ReadStringSetting("user", DEFAULT_USERNAME));
   SetPassword(ReadStringSetting("pass", DEFAULT_PASSWORD));
   SetWolMac(ReadStringSetting("wol_mac", DEFAULT_WOL_MAC));
@@ -140,6 +143,34 @@ void InstanceSettings::ReadSettings()
       ReadBoolSetting("dvr_use_backend_folder_creation", DEFAULT_DVR_USE_BACKEND_FOLDER_CREATION));
 }
 
+/*
+ * Settings before 22.90.10 (TLS on separate ports): "tls" (HTSP over TLS on "htsps_port" and HTTPS on "https_port")
+ * and "https" (https:// to the HTTP port, for a TLS terminating proxy). Best effort, once:
+ *  - tls on: encryption required (STARTTLS on the HTSP port) and HTTPS on the HTTPS port
+ *  - https on only: HTTPS port = the HTTP port (the proxy keeps working)
+ */
+void InstanceSettings::MigrateSettings()
+{
+  if (ReadBoolSetting("starttls_migrated", false))
+    return;
+
+  const bool oldTls = ReadBoolSetting("tls", false);
+  if (oldTls)
+  {
+    m_encryption = Encryption::REQUIRED;
+    m_bUseHTTPS = true;
+    m_instance.SetInstanceSettingInt("encryption", static_cast<int>(m_encryption));
+    m_instance.SetInstanceSettingBoolean("https", true);
+    m_instance.SetInstanceSettingBoolean("tls", false);
+  }
+  else if (m_bUseHTTPS)
+  {
+    m_iPortHTTPS = m_iPortHTTP;
+    m_instance.SetInstanceSettingInt("https_port", m_iPortHTTPS);
+  }
+  m_instance.SetInstanceSettingBoolean("starttls_migrated", true);
+}
+
 ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
                                           const kodi::addon::CSettingValue& value)
 {
@@ -152,10 +183,16 @@ ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
     return SetIntSetting(m_iPortHTTP, value);
   else if (key == "https")
     return SetBoolSetting(m_bUseHTTPS, value);
-  else if (key == "tls")
-    return SetBoolSetting(m_bUseTLS, value);
-  else if (key == "htsps_port")
-    return SetIntSetting(m_iPortHTSPS, value);
+  else if (key == "encryption")
+  {
+    const int enc = value.GetInt();
+    const Encryption e = enc <= 0 ? Encryption::OFF : (enc >= 2 ? Encryption::REQUIRED : Encryption::IF_OFFERED);
+    return e == m_encryption ? ADDON_STATUS_OK : ADDON_STATUS_NEED_RESTART;
+  }
+  else if (key == "tls_fingerprint")
+    return SetStringSetting(m_strTlsFingerprint, value);
+  else if (key == "tls" || key == "starttls_migrated")
+    return ADDON_STATUS_OK; // legacy / bookkeeping, not used
   else if (key == "https_port")
     return SetIntSetting(m_iPortHTTPS, value);
   else if (key == "tls_verify")

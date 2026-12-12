@@ -82,12 +82,8 @@ msgid "Threshold for reconnect on stalled streams (seconds)"
 msgstr "Schwellwert für Verbindungsneuaufbau bei Streams ohne Daten (Sekunden)"
 
 msgctxt "#30014"
-msgid "Use TLS (HTSP/HTTPS)"
-msgstr "TLS verwenden (HTSP/HTTPS)"
-
-msgctxt "#30015"
-msgid "TLS port for HTSP"
-msgstr "TLS-Port für HTSP"
+msgid "Encryption (HTSP)"
+msgstr "Verschlüsselung (HTSP)"
 
 msgctxt "#30016"
 msgid "HTTPS port"
@@ -516,5 +512,41 @@ msgstr "Start früher als"
 #~ msgstr "Unbegrenzt (tvh 4.1+)"
 
 msgctxt "#30529"
-msgid "TLS connection to the server failed: %s"
-msgstr "TLS-Verbindung zum Server fehlgeschlagen: %s"
+msgid "Encrypted connection to the server failed: %s"
+msgstr "Verschlüsselte Verbindung zum Server fehlgeschlagen: %s"
+
+msgctxt "#30019"
+msgid "Off"
+msgstr "Aus"
+
+msgctxt "#30020"
+msgid "If offered by the server"
+msgstr "Wenn vom Server angeboten"
+
+msgctxt "#30021"
+msgid "Required (fail if not offered)"
+msgstr "Erforderlich (Fehler, wenn nicht angeboten)"
+
+msgctxt "#30022"
+msgid "Server certificate fingerprint (SHA-256, optional)"
+msgstr "Fingerabdruck des Serverzertifikats (SHA-256, optional)"
+
+msgctxt "#30530"
+msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
+msgstr "An (Standard): Zertifikat und Hostname des Servers werden geprüft (HTSP, WHEP und die HTTPS-Abrufe von Kodi). Aus: nichts wird geprüft, jeder im Netzpfad kann den Verkehr lesen und ändern; nur für Testumgebungen."
+
+msgctxt "#30531"
+msgid "PEM file with the certificate of a self-signed server or of a private CA: the HTSP and WHEP connections are verified against it only. Kodi's own HTTPS fetches (images, recordings over HTTP, HTTP streams) have no CA file option: for them the certificate of this server is NOT verified. Use a certificate of a CA known to Kodi if that matters."
+msgstr "PEM-Datei mit dem Zertifikat eines selbstsignierten Servers oder einer privaten CA: HTSP- und WHEP-Verbindungen werden nur dagegen geprüft. Kodis eigene HTTPS-Abrufe (Bilder, Aufnahmen über HTTP, HTTP-Streams) kennen keine CA-Datei: dafür wird das Zertifikat dieses Servers NICHT geprüft. Ein Zertifikat einer Kodi bekannten CA vermeidet das."
+
+msgctxt "#30532"
+msgid "Use https:// for everything over HTTP (WHEP streams, tickets, recordings, images) with the HTTPS port of tvheadend. Independent of the HTSP encryption."
+msgstr "https:// für alles über HTTP (WHEP-Streams, Tickets, Aufnahmen, Bilder) mit dem HTTPS-Port von tvheadend. Unabhängig von der HTSP-Verschlüsselung."
+
+msgctxt "#30533"
+msgid "HTSP encryption with STARTTLS on the HTSP port (TLS 1.2 or newer, tvheadend must have HTSP encryption enabled). If offered: used when the server offers it (a man in the middle could suppress the offer; use Required to prevent that). Required: no connection and no password is sent unless the connection is encrypted."
+msgstr "HTSP-Verschlüsselung per STARTTLS auf dem HTSP-Port (TLS 1.2 oder neuer, in tvheadend muss die HTSP-Verschlüsselung aktiviert sein). Wenn angeboten: wird genutzt, sobald der Server sie anbietet (ein Angreifer im Netzpfad könnte das Angebot unterdrücken; „Erforderlich“ verhindert das). Erforderlich: ohne verschlüsselte Verbindung wird weder verbunden noch ein Passwort gesendet."
+
+msgctxt "#30534"
+msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. Applies to HTSP only."
+msgstr "SHA-256-Fingerabdruck des HTSP-Serverzertifikats, wie in der tvheadend-Weboberfläche angezeigt (AB:CD:...). Wenn gesetzt, muss das Serverzertifikat übereinstimmen (Pinning für selbstsignierte Zertifikate); Kette und Hostname werden dann nicht geprüft. Gilt nur für HTSP."

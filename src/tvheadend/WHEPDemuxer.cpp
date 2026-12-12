@@ -128,7 +128,7 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   const bool v6 = m_settings->GetHostname().find(':') != std::string::npos;
   cfg.baseUrl = std::string(m_settings->GetUseHTTPS() ? "https://" : "http://") + (v6 ? "[" : "") +
                 m_settings->GetHostname() + (v6 ? "]" : "") + ":" + std::to_string(m_settings->GetPortHTTP());
-  if (m_settings->GetUseTLS())
+  if (m_settings->GetUseHTTPS())
   {
     cfg.tlsVerify = m_settings->GetTlsVerify();
     cfg.caFile = m_settings->GetTlsTrustedPem(); // trusted server certificate: the built-in client verifies with it

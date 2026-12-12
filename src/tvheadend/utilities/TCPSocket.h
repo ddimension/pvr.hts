@@ -19,10 +19,9 @@ namespace tvheadend
 namespace utilities
 {
 
-/// TLS settings of a connection (HTSP over TLS)
+/// TLS settings of a connection (HTSP STARTTLS: the handshake runs on the connected socket, see TCPSocket::StartTls)
 struct TlsConfig
 {
-  bool enabled = false;
   bool verify = true; ///< verify the certificate chain and the host name (SAN / CN, IP SANs)
   /// PEM file with the trusted certificate(s) (self-signed server or private CA). If set it is the only trust
   /// anchor; a server certificate in it is trusted without its issuer (partial chain). Empty: the CA bundle.
@@ -30,7 +29,13 @@ struct TlsConfig
   /// CA bundle used without trustedPem: SSL_CERT_FILE / SSL_CERT_DIR if set, else this file (Kodi's
   /// special://xbmc/system/certs/cacert.pem), else the system bundles
   std::string caBundle;
+  /// SHA-256 fingerprint ("AB:CD:..." as shown by tvheadend, case and separators ignored) of the server certificate. If
+  /// set the certificate must match it and the chain / host name checks are skipped (self-signed server, pinning).
+  std::string fingerprint;
 };
+
+/// Normalised fingerprint: upper case hex digits only
+std::string NormalizeFingerprint(const std::string& fp);
 
 class TCPSocket
 {
@@ -41,6 +46,14 @@ public:
   virtual ~TCPSocket();
 
   bool Open(uint64_t iTimeoutMs = 0);
+
+  /// Switch the connected socket to TLS (after the server accepted the HTSP startTLS request). On failure
+  /// GetLastError() has the reason and the socket must be closed.
+  bool StartTls(uint64_t iTimeoutMs = 0);
+
+  bool IsTls() const { return m_tlsActive; }
+  /// SHA-256 fingerprint ("AB:CD:...") of the server certificate of the TLS session, empty without TLS
+  std::string GetPeerFingerprint() const;
 
   void Shutdown();
 
@@ -76,6 +89,8 @@ private:
   int m_fd = -1;
   std::mutex m_sslMutex; ///< SSL objects are not thread safe: one read or write call at a time (the waits are outside)
   std::atomic<bool> m_closing{false};
+  std::atomic<bool> m_tlsActive{false};
+  std::string m_peerFp;
   std::atomic<bool> m_tlsError{false};
   mutable std::mutex m_errMutex;
   std::string m_error;

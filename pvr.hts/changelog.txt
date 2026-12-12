@@ -1,3 +1,9 @@
+v22.90.10
+- HTSP encryption now uses STARTTLS as defined by tvheadend PR #2408 instead of TLS on a separate HTSP port: hello, "startTLS" if the server lists tlsoptional / tlsrequired in servercapability, TLS 1.2+ handshake on the same connection. New setting "Encryption (HTSP)": Off / If offered by the server (default) / Required (fail if the server does not offer it; no password is sent unplain). Certificate options: verification (Kodi's CA bundle), trusted PEM file, new optional SHA-256 fingerprint pinning (the fingerprint shown in the tvheadend UI, AB:CD:...); the successful connection logs the fingerprint
+- HTTPS is independent of the HTSP encryption: "Use HTTPS" plus "HTTPS port" (default 9443, tvheadend#2516) make WHEP, tickets, recordings and images use https://. Removed: "TLS port for HTSP" and the old "Use TLS (HTSP/HTTPS)" switch
+- Migration (once, best effort): old "Use TLS" on becomes Encryption = Required plus Use HTTPS; the old "Use HTTPS" alone (TLS proxy on the HTTP port) keeps working, the HTTPS port is set to the HTTP port. The old HTSP TLS port setting is dropped: the HTSP port is used, check it
+- Host test tool htsp-tls-test follows the STARTTLS flow (--starttls, --require, --fingerprint)
+
 v22.90.9
 - Media is always encrypted: the WHEP "encrypt media" setting (NULL SRTP) was removed; inputstream.whep 1.8.2
 

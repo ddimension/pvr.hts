@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
+#include <cctype>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -23,6 +25,10 @@
 #include <openssl/ssl.h>
 #include <openssl/x509_vfy.h>
 #include <openssl/x509v3.h>
+
+#if OPENSSL_VERSION_NUMBER < 0x30000000L
+#define SSL_get1_peer_certificate SSL_get_peer_certificate
+#endif
 
 namespace
 {
@@ -63,6 +69,22 @@ size_t LoadCaDir(X509_STORE* st, const std::string& dir)
   return n;
 }
 
+std::string CertFingerprint(X509* x)
+{
+  unsigned char md[EVP_MAX_MD_SIZE];
+  unsigned int len = 0;
+  if (!x || !X509_digest(x, EVP_sha256(), md, &len))
+    return "";
+  std::string out;
+  char b[4];
+  for (unsigned int i = 0; i < len; i++)
+  {
+    snprintf(b, sizeof(b), "%s%02X", i ? ":" : "", md[i]);
+    out += b;
+  }
+  return out;
+}
+
 uint64_t MillisecondsSinceEpoch()
 {
   const auto duration = std::chrono::system_clock::now().time_since_epoch();
@@ -72,6 +94,15 @@ uint64_t MillisecondsSinceEpoch()
 } // unnamed namespace
 
 using namespace tvheadend::utilities;
+
+std::string tvheadend::utilities::NormalizeFingerprint(const std::string& fp)
+{
+  std::string out;
+  for (char ch : fp)
+    if (isxdigit(static_cast<unsigned char>(ch)))
+      out += static_cast<char>(toupper(static_cast<unsigned char>(ch)));
+  return out;
+}
 
 TCPSocket::TCPSocket(const std::string& host, uint16_t port, const TlsConfig& tls)
   : m_endpoint(host, port), m_host(host), m_tlsCfg(tls)
@@ -101,6 +132,7 @@ bool TCPSocket::Open(uint64_t iTimeoutMs /*= 0*/)
   try
   {
     auto socket = GetSocket(true);
+    m_closing = false;
 
     int status = socket->connect(iTimeoutMs).value; // connect non-blocking
 
@@ -109,25 +141,6 @@ bool TCPSocket::Open(uint64_t iTimeoutMs /*= 0*/)
     else
       return false;
 
-    if (m_tlsCfg.enabled)
-    {
-      m_closing = false;
-      m_tlsError = false;
-      {
-        std::lock_guard<std::mutex> lock(m_errMutex);
-        m_error.clear();
-      }
-      const int fd = static_cast<int>(socket->get_native_socket());
-      fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-      if (!TlsHandshake(fd, iTimeoutMs))
-      {
-        m_tlsError = true;
-        TlsFree();
-        socket->close();
-        ResetSocket();
-        return false;
-      }
-    }
     return true;
   }
   catch (std::runtime_error const&)
@@ -135,6 +148,34 @@ bool TCPSocket::Open(uint64_t iTimeoutMs /*= 0*/)
     ResetSocket();
     return false;
   }
+}
+
+bool TCPSocket::StartTls(uint64_t iTimeoutMs /*= 0*/)
+{
+  m_tlsError = false;
+  {
+    std::lock_guard<std::mutex> lock(m_errMutex);
+    m_error.clear();
+  }
+  auto socket = GetSocket();
+  if (!socket)
+    return false;
+  const int fd = static_cast<int>(socket->get_native_socket());
+  fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+  if (!TlsHandshake(fd, iTimeoutMs))
+  {
+    m_tlsError = true;
+    TlsFree();
+    return false;
+  }
+  m_tlsActive = true;
+  return true;
+}
+
+std::string TCPSocket::GetPeerFingerprint() const
+{
+  std::lock_guard<std::mutex> lock(m_errMutex);
+  return m_peerFp;
 }
 
 void TCPSocket::Shutdown()
@@ -177,7 +218,7 @@ int64_t TCPSocket::Read(void* data, int64_t len, uint64_t iTimeoutMs /*= 0*/)
   if (!socket)
     return -1;
 
-  if (m_tlsCfg.enabled)
+  if (m_tlsActive)
     return TlsRead(data, len, iTimeoutMs);
 
   try
@@ -246,7 +287,7 @@ int64_t TCPSocket::Write(void* data, int64_t len)
   if (!socket)
     return -1;
 
-  if (m_tlsCfg.enabled)
+  if (m_tlsActive)
     return TlsWrite(data, len);
 
   try
@@ -290,6 +331,7 @@ bool TCPSocket::WaitFd(int fd, short events, int timeoutMs)
 
 void TCPSocket::TlsFree()
 {
+  m_tlsActive = false;
   std::lock_guard<std::mutex> lock(m_sslMutex);
   if (m_ssl)
   {
@@ -323,7 +365,9 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
   SSL_CTX_set_mode(ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 
   std::string caInfo;
-  if (m_tlsCfg.verify)
+  const bool pinned = !NormalizeFingerprint(m_tlsCfg.fingerprint).empty();
+  const bool verify = m_tlsCfg.verify && !pinned; // a pinned fingerprint replaces the chain and host name checks
+  if (verify)
   {
     X509_STORE* st = SSL_CTX_get_cert_store(ctx);
     size_t n = 0;
@@ -388,7 +432,7 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
   const bool ip = IsIpLiteral(m_host);
   if (!ip)
     SSL_set_tlsext_host_name(ssl, m_host.c_str()); // SNI (not for IP literals, RFC 6066)
-  if (m_tlsCfg.verify)
+  if (verify)
   {
     if (ip)
       X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), m_host.c_str());
@@ -420,7 +464,7 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
         msg += ", the certificate does not match the server name " + m_host;
     }
     else if (e == SSL_ERROR_SYSCALL || e == SSL_ERROR_ZERO_RETURN)
-      msg += ": the server closed the connection (is this a TLS port?)";
+      msg += ": the server closed the connection (the server rejected the TLS handshake)";
     else if (left.count() <= 0)
       msg += ": timeout";
     else
@@ -437,6 +481,23 @@ bool TCPSocket::TlsHandshake(int fd, uint64_t iTimeoutMs)
     SSL_CTX_free(ctx);
     fail(msg);
     return false;
+  }
+
+  {
+    X509* peer = SSL_get1_peer_certificate(ssl);
+    const std::string fp = CertFingerprint(peer);
+    if (peer)
+      X509_free(peer);
+    if (pinned && NormalizeFingerprint(fp) != NormalizeFingerprint(m_tlsCfg.fingerprint))
+    {
+      SSL_set_quiet_shutdown(ssl, 1);
+      SSL_free(ssl);
+      SSL_CTX_free(ctx);
+      fail("the certificate of " + m_host + " does not match the configured fingerprint (server has " + fp + ")");
+      return false;
+    }
+    std::lock_guard<std::mutex> elock(m_errMutex);
+    m_peerFp = fp;
   }
 
   {

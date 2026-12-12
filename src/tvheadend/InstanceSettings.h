@@ -16,6 +16,14 @@ namespace tvheadend
 /**
    * Represents the current addon instance settings
    */
+/// HTSP encryption (STARTTLS, tvheadend#2408)
+enum class Encryption
+{
+  OFF = 0, ///< never start TLS
+  IF_OFFERED = 1, ///< start TLS if the server offers it (default)
+  REQUIRED = 2 ///< fail if the server does not offer it
+};
+
 class InstanceSettings
 {
 public:
@@ -31,17 +39,18 @@ public:
    */
   std::string GetHostname() const { return m_strHostname; }
   const char* GetConstCharHostname() const { return m_strHostname.c_str(); }
-  /// TLS on: the HTSP over TLS port; else the plain HTSP port
-  int GetPortHTSP() const { return m_bUseTLS ? m_iPortHTSPS : m_iPortHTSP; }
-  /// TLS on: the HTTPS port; else the plain HTTP port
-  int GetPortHTTP() const { return m_bUseTLS ? m_iPortHTTPS : m_iPortHTTP; }
-  /// https:// for all HTTP URLs (TLS on, or the older 'Use HTTPS' for a TLS terminating proxy on the HTTP port)
-  bool GetUseHTTPS() const { return m_bUseTLS || m_bUseHTTPS; }
-  /// HTSP over TLS and https:// with the HTTPS port
-  bool GetUseTLS() const { return m_bUseTLS; }
+  int GetPortHTSP() const { return m_iPortHTSP; }
+  /// HTTPS on: the HTTPS port (tvheadend's own HTTPS listener); else the plain HTTP port
+  int GetPortHTTP() const { return m_bUseHTTPS ? m_iPortHTTPS : m_iPortHTTP; }
+  /// https:// for all HTTP URLs (WHEP, tickets, recordings, images)
+  bool GetUseHTTPS() const { return m_bUseHTTPS; }
+  /// HTSP encryption (STARTTLS)
+  Encryption GetEncryption() const { return m_encryption; }
   bool GetTlsVerify() const { return m_bTlsVerify; }
   /// PEM file of the trusted (self-signed / private CA) server certificate, empty: Kodi's CA bundle
   std::string GetTlsTrustedPem() const { return m_strTlsTrustedPem; }
+  /// SHA-256 fingerprint of the HTSP server certificate to pin (empty: verify the certificate)
+  std::string GetTlsFingerprint() const { return m_strTlsFingerprint; }
   std::string GetUsername() const { return m_strUsername; }
   std::string GetPassword() const { return m_strPassword; }
   std::string GetWolMac() const { return m_strWolMac; }
@@ -109,6 +118,7 @@ private:
    * Read/Set values according to definition in settings.xml
    */
   std::string ReadStringSetting(const std::string& key, const std::string& def) const;
+  void MigrateSettings();
   int ReadIntSetting(const std::string& key, int def) const;
   bool ReadBoolSetting(const std::string& key, bool def) const;
 
@@ -124,8 +134,8 @@ private:
   int m_iPortHTSP;
   int m_iPortHTTP;
   bool m_bUseHTTPS;
-  bool m_bUseTLS = false;
-  int m_iPortHTSPS = 9444;
+  Encryption m_encryption = Encryption::IF_OFFERED;
+  std::string m_strTlsFingerprint;
   int m_iPortHTTPS = 9443;
   bool m_bTlsVerify = true;
   std::string m_strTlsTrustedPem;

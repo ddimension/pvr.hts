@@ -993,7 +993,7 @@ PVR_ERROR CTvheadend::WhepRecordingProperties(const std::string& recId, const st
     NotifyWhepFallback(recording.GetTitle(), "no WHEP ticket from the server");
     return PVR_ERROR_NOT_IMPLEMENTED;
   }
-  if (m_settings->GetUseTLS())
+  if (m_settings->GetUseHTTPS())
   {
     if (!m_settings->GetTlsVerify())
       properties.emplace_back("inputstream.whep.tls_verify", "false");
