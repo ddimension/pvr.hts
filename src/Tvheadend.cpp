@@ -1791,11 +1791,13 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
     const int64_t fileStop = rec.GetState() != PVR_TIMER_STATE_RECORDING && rec.GetFilesStop() > 0
                                  ? rec.GetFilesStop()
                                  : rec.GetStop() + rec.GetStopExtra() * 60;
-    // up to 2 minutes may be missing at either end, but the file has to overlap the programme: a
-    // very short one would otherwise match the recording of its neighbour
+    // up to 2 minutes may be missing at either end, but the file has to contain 30 seconds of the
+    // programme (half of a shorter one): a very short programme would otherwise match the
+    // recording of its neighbour, which can start or end a few seconds off
+    const int64_t overlap = std::min(fileStop, end) - std::max(fileStart(rec), start);
     const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() &&
                         fileStart(rec) <= start + 120 && fileStop >= end - 120 &&
-                        fileStart(rec) < end && fileStop > start;
+                        overlap >= std::min<int64_t>((end - start) / 2, 30);
     if (sameEvent || covers)
     {
       best = &rec;

@@ -1,3 +1,6 @@
+v22.90.20
+- EPG catch-up: a recording has to contain 30 seconds of the programme (half of a shorter one), so a neighbour recording that ends or starts a few seconds off no longer matches
+
 v22.90.19
 - EPG catch-up: a very short programme no longer opens the recording of the next one
 
