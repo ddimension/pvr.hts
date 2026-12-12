@@ -147,6 +147,7 @@ private:
   std::string GetImageURL(const char* str);
   std::string GetStreamTicket(uint32_t channelId);
   std::string GetWhepTicket();
+  std::string GetDvrTicket(uint32_t dvrId);
 
   /**
    * Queries the server for available DVR configurations and populates m_dvrConfigs
@@ -353,5 +354,6 @@ public:
 
   int m_epgMaxDays;
 
-  bool m_playingLiveStream;
+  std::atomic<bool> m_playingLiveStream; ///< read by the power saving / menu threads, written by the demux / UI threads
+  std::atomic<bool> m_retuneRequested{false}; ///< menu action "re-tune": done by the demux thread (DemuxRead)
 };

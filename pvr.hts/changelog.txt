@@ -1,3 +1,10 @@
+v22.90.8
+- Review fixes. Credentials: the password is no longer handed to inputstream.whep (listitem properties are visible to skins / JSON-RPC): recordings and catch-up over WHEP use a short-lived ticket only (the user name stays to tell kept sessions apart); recordings / catch-up / live over HTTP (/dvrfile, /stream) use an HTSP ticket (getTicket dvrId / channelId) and carry no user:pass@ in the URL (images keep the credentials, tvheadend has no ticket for them)
+- EPG catch-up for the HTSP transport: only offered for recordings which are complete or in progress, and with a ticket
+- TLS: a stale TLS error of an earlier attempt is no longer reported when the server is simply down (reset at every connect). Settings help: with a trusted PEM / verification off Kodi's own HTTPS fetches (images, /dvrfile, HTTP streams) are not verified for this server (Kodi has no CA file option); logged once
+- Power saving flag is atomic; the "re-tune" menu action is carried out by the demux thread; a live change of the trusted PEM path is compared translated
+- Shared WHEP client library updated to inputstream.whep 1.8.0 (one A/V time base per session, RFC 3550 resync, bounded buffers, credentials only to the endpoint origin, bounded close, lower idle CPU)
+
 v22.90.7
 - TLS: new settings "Use TLS (HTSP/HTTPS)", "TLS port for HTSP" (default 9444), "HTTPS port" (default 9443), "Verify server certificate" (default on) and "Trusted certificate (PEM file)" for self-signed servers or a private CA. HTSP runs over TLS 1.2+ (OpenSSL, SNI, certificate chain and host name / IP checked against Kodi's CA bundle or the trusted PEM file); a failed handshake or certificate is logged with the reason and shown once as a notification. The reconnect logic is unchanged
 - TLS: all HTTP URLs (WHEP live and recordings, /dvrfile, image cache, catch-up) use https and the HTTPS port; inputstream.whep gets tls_verify / the new ca_file property. Kodi's own HTTP stack (images, /dvrfile) has no CA file option: with a trusted PEM or verification off its peer check is off for the server

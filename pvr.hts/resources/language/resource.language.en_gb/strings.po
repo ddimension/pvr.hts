@@ -617,3 +617,11 @@ msgstr ""
 msgctxt "#30529"
 msgid "TLS connection to the server failed: %s"
 msgstr ""
+
+msgctxt "#30530"
+msgid "On (default): the certificate and host name of the server are verified (HTSP, WHEP and the HTTPS fetches of Kodi). Off: nothing is verified, anyone on the path can read and change the traffic; only for a test setup."
+msgstr ""
+
+msgctxt "#30531"
+msgid "PEM file with the certificate of a self-signed server or of a private CA: the HTSP and WHEP connections are verified against it only. Kodi's own HTTPS fetches (images, recordings over HTTP, HTTP streams) have no CA file option: for them the certificate of this server is NOT verified. Use a certificate of a CA known to Kodi if that matters."
+msgstr ""

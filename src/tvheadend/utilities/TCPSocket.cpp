@@ -92,6 +92,12 @@ TCPSocket::~TCPSocket()
 
 bool TCPSocket::Open(uint64_t iTimeoutMs /*= 0*/)
 {
+  // a stale TLS failure of an earlier attempt must not be reported for this one (server down: "unable to connect")
+  m_tlsError = false;
+  {
+    std::lock_guard<std::mutex> lock(m_errMutex);
+    m_error.clear();
+  }
   try
   {
     auto socket = GetSocket(true);

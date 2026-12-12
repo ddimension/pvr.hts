@@ -62,7 +62,8 @@ bool KodiHttp(const whep::HttpRequest& rq, whep::HttpResponse& rs, std::string& 
   }
   f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "failonerror", "false");
   f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "seekable", "0");
-  f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "redirect-limit", "5");
+  // redirects are followed by the transport (same-origin rule for the credentials), not by libcurl
+  f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "redirect-limit", rq.followRedirects ? "5" : "0");
   f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "connection-timeout", std::to_string(std::max(1, rq.timeoutMs / 1000)));
   if (!rq.verifyTls)
     f.CURLAddOption(ADDON_CURL_OPTION_PROTOCOL, "verifypeer", "false");

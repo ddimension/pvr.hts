@@ -162,7 +162,13 @@ ADDON_STATUS InstanceSettings::SetSetting(const std::string& key,
   else if (key == "tls_verify")
     return SetBoolSetting(m_bTlsVerify, value);
   else if (key == "tls_ca")
-    return SetStringSetting(m_strTlsTrustedPem, value);
+  {
+    // compared translated, like ReadSettings keeps it (the file browser returns special:// paths)
+    std::string v = value.GetString();
+    if (v.compare(0, 10, "special://") == 0)
+      v = kodi::vfs::TranslateSpecialProtocol(v);
+    return v == m_strTlsTrustedPem ? ADDON_STATUS_OK : ADDON_STATUS_NEED_RESTART;
+  }
   else if (key == "user")
     return SetStringSetting(GetUsername(), value);
   else if (key == "pass")

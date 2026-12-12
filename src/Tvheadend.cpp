@@ -552,7 +552,8 @@ PVR_ERROR CTvheadend::GetChannelStreamProperties(
   if (!params.empty())
     path += "?" + kodi::tools::StringUtils::Join(params, "&");
 
-  const std::string url = m_conn->GetWebURL("%s", path.c_str());
+  // with a ticket the URL carries no credentials
+  const std::string url = ticket.empty() ? m_conn->GetWebURL("%s", path.c_str()) : m_conn->GetTicketWebURL("%s", path.c_str());
 
   properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL, url);
   properties.emplace_back(PVR_STREAM_PROPERTY_ISREALTIMESTREAM, "true");
@@ -982,11 +983,15 @@ PVR_ERROR CTvheadend::WhepRecordingProperties(const std::string& recId, const st
   const std::string ticket = GetWhepTicket();
   if (!ticket.empty())
     properties.emplace_back("inputstream.whep.ticket", ticket);
-  // fallback authentication (HTTP digest) when the ticket has expired by the time the session is closed
+  // Only the ticket authenticates (short-lived, bound to the WHEP paths). The password is never handed over: listitem
+  // properties are visible to skins and JSON-RPC. The user name (no secret) tells kept sessions of different users apart.
   if (!m_settings->GetUsername().empty())
-  {
     properties.emplace_back("inputstream.whep.user", m_settings->GetUsername());
-    properties.emplace_back("inputstream.whep.pass", m_settings->GetPassword());
+  if (ticket.empty())
+  {
+    properties.clear();
+    NotifyWhepFallback(recording.GetTitle(), "no WHEP ticket from the server");
+    return PVR_ERROR_NOT_IMPLEMENTED;
   }
   if (m_settings->GetUseTLS())
   {
@@ -1772,6 +1777,9 @@ bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t
     const Recording& rec = entry.second;
     if (!rec.IsRecording() || rec.GetState() == PVR_TIMER_STATE_CONFLICT_NOK)
       continue; // (IsRecording: completed, aborted, running)
+    // the HTSP transport (/dvrfile) only serves a recording which is complete or in progress
+    if (!m_settings->UseWHEP() && rec.GetState() != PVR_TIMER_STATE_COMPLETED && rec.GetState() != PVR_TIMER_STATE_RECORDING)
+      continue;
     const bool sameEvent = rec.GetEventId() != 0 && rec.GetEventId() == tag.GetUniqueBroadcastId();
     const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() &&
                         rec.GetStart() - rec.GetStartExtra() * 60 <= start + 120 &&
@@ -1837,7 +1845,15 @@ PVR_ERROR CTvheadend::GetEPGTagStreamProperties(const kodi::addon::PVREPGTag& ta
     // HTSP: the recording file over tvheadend's HTTP server (a growing file while it records); the programme
     // starts after the pre-padding, Kodi has no property to start playback at an offset for it
     properties.clear();
-    properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL, m_conn->GetWebURL("/dvrfile/%u", id));
+    // a short-lived ticket for this recording (getTicket dvrId), no credentials in the URL
+    const std::string ticket = GetDvrTicket(id);
+    if (ticket.empty())
+    {
+      Logger::Log(LogLevel::LEVEL_WARNING, "epg catch-up: no ticket for recording %u, not offered", id);
+      return PVR_ERROR_NOT_IMPLEMENTED;
+    }
+    properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL,
+                            m_conn->GetTicketWebURL("/dvrfile/%u?ticket=%s", id, kodi::network::URLEncode(ticket).c_str()));
     Logger::Log(LogLevel::LEVEL_INFO, "epg catch-up: recording %u over HTTP", id);
     return PVR_ERROR_NO_ERROR;
   }
@@ -3620,12 +3636,29 @@ void CTvheadend::WhepPrepare(uint32_t fromChannelId, uint32_t toChannelId)
   m_whep->Prepare(numbers);
 }
 
+std::string CTvheadend::GetDvrTicket(uint32_t dvrId)
+{
+  htsmsg_t* m = htsmsg_create_map();
+  htsmsg_add_u32(m, "dvrId", dvrId);
+  {
+    std::unique_lock<std::recursive_mutex> lock(m_conn->Mutex());
+    m = m_conn->SendAndWait(lock, "getTicket", m);
+  }
+  if (!m)
+    return {};
+  std::string ticket;
+  if (const char* str = htsmsg_get_str(m, "ticket"))
+    ticket = str;
+  htsmsg_destroy(m);
+  return ticket;
+}
+
 std::string CTvheadend::GetWhepTicket()
 {
   // HTSP is reconnecting (server restart): give it a moment to come back, but never wait for it
   // (the ticket is only an optimization, the transport falls back to HTTP authentication). SendAndWait
   // would wait for the registration up to the connect timeout.
-  for (int i = 0; i < 15 && !m_conn->IsReady(); i++)
+  for (int i = 0; i < 5 && !m_conn->IsReady(); i++)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   if (!m_conn->IsReady())
     return {};
@@ -3730,9 +3763,8 @@ PVR_ERROR CTvheadend::CallChannelMenuHook(const kodi::addon::PVRMenuhook& menuho
     }
     if (m_whepActive)
       m_whep->Retune();
-    else if (!m_dmx_active->Open(m_dmx_active->GetChannelId(),
-                                 m_dmx.size() == 1 ? SUBSCRIPTION_WEIGHT_SERVERCONF : SUBSCRIPTION_WEIGHT_NORMAL))
-      return PVR_ERROR_SERVER_ERROR;
+    else
+      m_retuneRequested = true; // the demux thread re-subscribes (DemuxRead): not underneath its own Read() from the menu thread
     kodi::QueueNotification(QUEUE_INFO, "", kodi::addon::GetLocalizedString(30526));
     return PVR_ERROR_NO_ERROR;
   }
@@ -3864,6 +3896,13 @@ DEMUX_PACKET* CTvheadend::DemuxRead()
 {
   if (m_whepActive)
     return m_whep->Read();
+
+  if (m_retuneRequested.exchange(false) && m_playingLiveStream)
+  {
+    if (!m_dmx_active->Open(m_dmx_active->GetChannelId(),
+                            m_dmx.size() == 1 ? SUBSCRIPTION_WEIGHT_SERVERCONF : SUBSCRIPTION_WEIGHT_NORMAL))
+      Logger::Log(LogLevel::LEVEL_ERROR, "re-tune of the playing channel failed");
+  }
 
   DEMUX_PACKET* pkt = nullptr;
 
