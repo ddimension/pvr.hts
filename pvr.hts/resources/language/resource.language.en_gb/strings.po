@@ -395,15 +395,15 @@ msgid "Predictive tuning"
 msgstr ""
 
 msgctxt "#30401"
-msgid "Number of subscriptions to use"
+msgid "Number of subscriptions to use (WHEP: this minus one channels are prepared)"
 msgstr ""
 
 msgctxt "#30402"
-msgid "Unused subscription close delay (seconds)"
+msgid "Unused subscription close delay (seconds) (WHEP: idle time until the session is closed)"
 msgstr ""
 
 msgctxt "#30403"
-msgid "Use predictive tuning to speedup channel switches"
+msgid "Use predictive tuning to speedup channel switches (HTSP: extra subscriptions, WHEP: prepared channels)"
 msgstr ""
 
 #empty strings from id 30404 to 30449
@@ -470,7 +470,19 @@ msgctxt "#30505"
 msgid "Use HTTP streaming for channels"
 msgstr ""
 
-#empty strings from id 30506 to 30509
+msgctxt "#30506"
+msgid "Streaming transport"
+msgstr ""
+
+msgctxt "#30507"
+msgid "HTSP"
+msgstr ""
+
+msgctxt "#30508"
+msgid "WHEP (WebRTC, experimental)"
+msgstr ""
+
+#empty string 30509
 
 msgctxt "#30510"
 msgid "Recordings"
@@ -480,7 +492,31 @@ msgctxt "#30511"
 msgid "Server based play status"
 msgstr ""
 
-#empty strings from id 30512 to 30599
+msgctxt "#30512"
+msgid "WHEP: encrypt media (SRTP)"
+msgstr ""
+
+msgctxt "#30513"
+msgid "On: the media is encrypted (SRTP, recommended). Off: the media is sent unencrypted on the wire (it stays integrity protected), only for trusted LANs. Needs the server option \"webrtc_allow_null_srtp\"; if the server does not allow it the addon falls back to encryption."
+msgstr ""
+
+msgctxt "#30514"
+msgid "WHEP: all audio tracks"
+msgstr ""
+
+msgctxt "#30515"
+msgid "On (default): every audio track of the channel that the addon can play is received and listed in Kodi's audio menu (the server offers them by SDP renegotiation, the addon takes them all). Off: only the best track is received: preferred language, normal sound before audio description / clean audio, then E-AC-3 > AC-3 > AAC > MP2, then more channels."
+msgstr ""
+
+msgctxt "#30516"
+msgid "WHEP: preferred audio language (ISO 639-2, e.g. deu, eng)"
+msgstr ""
+
+msgctxt "#30517"
+msgid "Language that ranks a track first (best track, first entry of the audio menu). Empty: Kodi's language."
+msgstr ""
+
+#empty strings from id 30518 to 30599
 
 msgctxt "#30600"
 msgid "Broadcast type"
