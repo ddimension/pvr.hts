@@ -195,6 +195,14 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="whep_offer_h265" type="boolean" label="30535" help="30536">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="visible" setting="streaming_transport" operator="is">1</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="whep_audio_tracks" type="boolean" label="30514" help="30515">
           <level>0</level>
           <default>true</default>

@@ -641,3 +641,11 @@ msgstr ""
 msgctxt "#30534"
 msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. Applies to HTSP only."
 msgstr ""
+
+msgctxt "#30535"
+msgid "WHEP: Offer H.265 (HEVC)"
+msgstr ""
+
+msgctxt "#30536"
+msgid "On (default): the client offers H.265 besides H.264 and the server sends HEVC channels as they are, without transcoding (switch it off only if the device cannot decode HEVC). Off: only H.264 is offered, HEVC channels are transcoded by the server."
+msgstr ""

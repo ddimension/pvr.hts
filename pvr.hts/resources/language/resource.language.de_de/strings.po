@@ -550,3 +550,11 @@ msgstr "HTSP-Verschlüsselung per STARTTLS auf dem HTSP-Port (TLS 1.2 oder neuer
 msgctxt "#30534"
 msgid "SHA-256 fingerprint of the HTSP server certificate as shown in the tvheadend web UI (AB:CD:...). If set the server certificate must match it (pinning for a self-signed certificate); the chain and host name are then not checked. Applies to HTSP only."
 msgstr "SHA-256-Fingerabdruck des HTSP-Serverzertifikats, wie in der tvheadend-Weboberfläche angezeigt (AB:CD:...). Wenn gesetzt, muss das Serverzertifikat übereinstimmen (Pinning für selbstsignierte Zertifikate); Kette und Hostname werden dann nicht geprüft. Gilt nur für HTSP."
+
+msgctxt "#30535"
+msgid "WHEP: Offer H.265 (HEVC)"
+msgstr "WHEP: H.265 (HEVC) anbieten"
+
+msgctxt "#30536"
+msgid "On (default): the client offers H.265 besides H.264 and the server sends HEVC channels as they are, without transcoding (switch it off only if the device cannot decode HEVC). Off: only H.264 is offered, HEVC channels are transcoded by the server."
+msgstr "An (Standard): Der Client bietet H.265 zusätzlich zu H.264 an und der Server sendet HEVC-Sender unverändert, ohne Transcodierung (nur ausschalten, wenn das Gerät kein HEVC dekodieren kann). Aus: Es wird nur H.264 angeboten, HEVC-Sender werden vom Server transcodiert."

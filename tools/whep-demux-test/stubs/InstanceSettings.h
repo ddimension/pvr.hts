@@ -21,6 +21,7 @@ public:
   std::string GetPassword() const { return pass; }
   bool bwa = true;
   bool WhepBandwidthAdaptation() const { return bwa; }
+  bool WhepOfferH265() const { return true; }
   bool WhepAudioTracks() const { return allTracks; }
   std::string WhepAudioLang() const { return lang; }
   std::string GetStreamingProfile() const { return profile; }

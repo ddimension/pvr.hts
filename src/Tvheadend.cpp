@@ -1003,6 +1003,7 @@ PVR_ERROR CTvheadend::WhepRecordingProperties(const std::string& recId, const st
   properties.emplace_back("inputstream.whep.profile",
                           m_settings->GetStreamingProfile().empty() ? "auto" : m_settings->GetStreamingProfile());
   properties.emplace_back("inputstream.whep.bandwidth_adaptation", m_settings->WhepBandwidthAdaptation() ? "true" : "false");
+  properties.emplace_back("inputstream.whep.offer_h265", m_settings->WhepOfferH265() ? "true" : "false");
   properties.emplace_back("inputstream.whep.audio_tracks", m_settings->WhepAudioTracks() ? "all" : "best");
   std::string lang = m_settings->WhepAudioLang();
   if (lang.empty())

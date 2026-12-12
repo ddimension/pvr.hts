@@ -65,6 +65,7 @@ public:
   int GetStreamingTransport() const { return m_iStreamingTransport; } // 0 = HTSP, 1 = WHEP
   bool GetPretunerEnabled() const { return m_bPretunerEnabled; }
   bool WhepBandwidthAdaptation() const { return m_bWhepBandwidthAdaptation; }
+  bool WhepOfferH265() const { return m_bWhepOfferH265; }
   bool WhepAudioTracks() const { return m_bWhepAudioTracks; }
   std::string WhepAudioLang() const { return m_strWhepAudioLang; }
   bool UseWHEP() const { return m_iStreamingTransport == 1; }
@@ -152,6 +153,7 @@ private:
   std::string m_strStreamingProfile;
   bool m_bUseHTTPStreaming;
   int m_iStreamingTransport = 0;
+  bool m_bWhepOfferH265 = true; ///< offer H.265 besides H.264 (the server then passes HEVC channels through)
   bool m_bWhepBandwidthAdaptation = true; ///< false: no transport-cc / REMB feedback (server never adapts the bitrate)
   bool m_bWhepAudioTracks = true; ///< true: all audio tracks (m-lines), false: the best one only
   std::string m_strWhepAudioLang;

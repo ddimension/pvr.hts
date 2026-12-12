@@ -29,6 +29,7 @@ constexpr uint32_t PID_AUDIO_BASE = 1100; // audio m-line "audio" = 1100, "tvh-a
 constexpr uint32_t PID_DATA_BASE = 2000; // subtitles, teletext, AIT of the MP2T track: 2000 + the PID of the transport stream
 constexpr int START_TIMEOUT_MS = 3000; // prepared tune: no keyframe within this time after the reply: give up (HTSP fallback)
 constexpr int START_TIMEOUT_COLD_MS = 5000; // cold tune: transcoded or unprepared channels need up to ~2 s for a keyframe
+constexpr int TUNE_WAIT_CAP_MS = whep::WHEPTransport::kTuneWaitCapMs; // while the server reports progress for the tune (event "status"): wait this long at most
 constexpr int64_t NO_MEDIA_US = 5000000; // no RTP packet for this long (not paused): the session is dead
 constexpr int64_t SUSPECT_US = 2000000; // no RTP for this long: probe the server
 constexpr int PROBE_TIMEOUT_MS = 1000;
@@ -115,8 +116,9 @@ void WHEPDemuxer::ResetStream()
   }
 }
 
-// New session, the first channel is subscribed by the POST (/whep/channel/<n>): the server picks H265
-// when that channel is HEVC and passes it through, and there is no separate tune round trip.
+// New session, the first channel is subscribed by the POST (/whep/channel/<n>): the server starts with H265
+// when that channel is HEVC and passes it through, and there is no separate tune round trip. The answer lists H264
+// and H265 (when offered): later tunes switch the payload type, a new session is not needed for another codec.
 bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& error, bool quick)
 {
   if (auto old = Tr())
@@ -143,6 +145,7 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   cfg.profile = StreamProfile();
   cfg.ticketProvider = m_ticketProvider;
   cfg.bandwidthAdaptation = m_settings->WhepBandwidthAdaptation();
+  cfg.offerH265 = m_settings->WhepOfferH265(); // both codecs in the offer: the answer has both, the server passes each channel through
   cfg.renegotiation = true;
   if (quick)
   {
@@ -167,6 +170,12 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   tr->SetPacketCallback([this](whep::EsPacket&& p) { OnPacket(std::move(p)); });
   tr->SetStartCallback([this](const whep::StartEvent& e) { OnStart(e); });
   tr->SetStopCallback([this](const std::string& r) { OnStop(r); });
+  tr->SetStatusCallback(
+      [this](const whep::StatusEvent&)
+      {
+        std::lock_guard<std::mutex> lk(m_mutex); // a tune the server gave up wakes the waiting open
+        m_cv.notify_all();
+      });
   tr->SetAudioSetCallback([this](const std::vector<whep::AudioStream>& s) { OnAudioSet(s); });
   tr->SetLogCallback([this](int l, const std::string& m) { OnLog(l, m); });
   tr->SetSignalCallback(
@@ -234,19 +243,45 @@ bool WHEPDemuxer::WaitForMedia(int timeoutMs, bool allowReconnect, bool& codecMi
   auto tr = Tr();
   std::unique_lock<std::mutex> lk(m_mutex);
   codecMismatch = false;
-  m_cv.wait_for(lk, std::chrono::milliseconds(timeoutMs),
-                [&]
-                {
-                  // an H.265 session cannot carry an H.264 channel: the server answers with a start
-                  // event without video; a new session (new POST) lets it choose the codec again
-                  if (allowReconnect && m_noVideoStart && !m_streamsReady && tr &&
-                      tr->SessionVideoCodec() == whep::Codec::H265)
-                    return true;
-                  return m_streamsReady || m_aborted || m_failed || m_supStop;
-                });
+  // A server which answered with H.265 only cannot carry an H.264 channel (the start event has no video): a new
+  // session (new POST) lets it choose the codec again. With both codecs in the answer (the usual case) the server
+  // switches the payload type at the tune, there is no mismatch.
+  auto mismatch = [&]
+  {
+    return allowReconnect && m_noVideoStart && !m_streamsReady && tr && tr->SessionVideoCodec() == whep::Codec::H265 &&
+           !tr->SessionOffersCodec(whep::Codec::H264);
+  };
+  // the server gave up on the tune (event "status" with progress false): nothing to wait for
+  auto gaveUp = [&] { return tr && tr->TuneProgress() < 0; };
+  auto done = [&] { return mismatch() || m_streamsReady || m_aborted || m_failed || m_supStop || gaveUp(); };
+  // While the server reports progress for the tune (tuning, grace period, descrambler / tuner retries), the wait goes
+  // on up to TUNE_WAIT_CAP_MS: HTSP would not be any faster (it has the same descrambling). A server without status
+  // events is waited for timeoutMs.
+  const auto t0 = std::chrono::steady_clock::now();
+  auto deadline = t0 + std::chrono::milliseconds(timeoutMs);
+  bool logged = false;
+  for (;;)
+  {
+    m_cv.wait_until(lk, deadline, done);
+    if (done())
+      break;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < deadline)
+      continue;
+    const auto cap = t0 + std::chrono::milliseconds(TUNE_WAIT_CAP_MS);
+    if (!tr || tr->TuneProgress() <= 0 || now >= cap)
+      break;
+    if (!logged)
+    {
+      logged = true;
+      Logger::Log(LogLevel::LEVEL_INFO, "whep: no media after %d ms, the server reports: %s: waiting (up to %d ms)",
+                  timeoutMs, tr->TuneStatusText().c_str(), TUNE_WAIT_CAP_MS);
+    }
+    deadline = std::min(cap, now + std::chrono::milliseconds(1000));
+  }
   if (m_streamsReady)
     return true;
-  codecMismatch = allowReconnect && m_noVideoStart && tr && tr->SessionVideoCodec() == whep::Codec::H265;
+  codecMismatch = mismatch();
   return false;
 }
 
@@ -348,8 +383,18 @@ bool WHEPDemuxer::OpenLocked(const std::string& channel, bool forceNew, std::str
       std::lock_guard<std::mutex> lk(m_mutex);
       m_accepting = false;
     }
+    std::string status;
+    if (auto t = Tr())
+      status = t->TuneProgress() ? t->TuneStatusText() : "";
     if (m_failed)
       error = "connection lost while waiting for the picture";
+    else if (!status.empty())
+    {
+      // the server reported progress and either gave up or did not make it in time (a source problem, not a transport one)
+      error = "no media after tuning, the server reports: " + status;
+      if (!m_aborted && !forceNew)
+        Logger::Log(LogLevel::LEVEL_WARNING, "whep: no media after tuning channel %s: %s", channel.c_str(), status.c_str());
+    }
     else
     {
       error = "no media within " + std::to_string(cold ? START_TIMEOUT_COLD_MS : START_TIMEOUT_MS) + " ms after tuning";
