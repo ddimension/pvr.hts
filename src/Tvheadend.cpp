@@ -3845,23 +3845,19 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
   }
   {
     // service / mux / network names of the channel for the signal info (the server sends no source info)
+    // only when the channel has exactly one service: the server sends no service choice, with several
+    // services the client cannot know which one is playing
     std::string svc, mux, net;
-    auto add = [](std::string& list, const std::string& v)
-    {
-      if (v.empty() || (", " + list + ", ").find(", " + v + ", ") != std::string::npos)
-        return;
-      list += (list.empty() ? "" : ", ") + v;
-    };
     {
       std::lock_guard<std::recursive_mutex> lock(m_mutex);
       auto it = m_channels.find(chn.GetUniqueId());
-      if (it != m_channels.end())
-        for (const auto& s : it->second.GetServiceNames())
-        {
-          add(svc, s.service);
-          add(mux, s.mux);
-          add(net, s.network);
-        }
+      if (it != m_channels.end() && it->second.GetServiceNames().size() == 1)
+      {
+        const auto& s = it->second.GetServiceNames().front();
+        svc = s.service;
+        mux = s.mux;
+        net = s.network;
+      }
     }
     whep->SetServiceInfo(svc, mux, net);
   }

@@ -1,5 +1,8 @@
+v22.90.14
+- WHEP: the service / mux / network (provider) in the player process info are shown only for channels with exactly one service (with several services the client cannot know which one is playing); adapter and status unchanged
+
 v22.90.13
-- WHEP: the player process info (service, mux, provider, adapter, status) is filled during WHEP playback, from data the client has: service / mux / network names of the HTSP channelAdd services (several services are all listed), adapter "WHEP", and a status with the received bitrate and video packet loss of the last interval ("OK · 3.6 Mbit/s · loss 0.0 %")
+- WHEP: the player process info (service, mux, provider, adapter, status) is filled during WHEP playback, from data the client has: service / mux / network names of the HTSP channelAdd service (only for channels with exactly one service, otherwise left empty), adapter "WHEP", and a status with the received bitrate and video packet loss of the last interval ("OK · 3.6 Mbit/s · loss 0.0 %")
 
 v22.90.12
 - WHEP: channels without a channel number (e.g. IPTV) use WHEP too: the endpoint is addressed as /whep/channel/id-<HTSP channel id> (also for the prepared neighbour channels). Numbered channels keep their number (old servers). A server which does not know the id form (HTTP 404) makes such channels use HTSP as before, until the next reconnect
