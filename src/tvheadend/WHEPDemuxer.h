@@ -68,6 +68,14 @@ public:
   PVR_ERROR GetStreamTimes(kodi::addon::PVRStreamTimes& times);
   bool IsRealTimeStream();
   bool IsTimeshifting();
+  /// Last "signal" / "descramble" events of the server for the playing channel, in the HTSP mapping (as
+  /// HTSPDemuxer::CurrentSignal / CurrentDescrambleInfo)
+  PVR_ERROR CurrentSignal(kodi::addon::PVRSignalStatus& sig);
+  PVR_ERROR CurrentDescrambleInfo(kodi::addon::PVRDescrambleInfo& info);
+  /// Re-tune the playing channel: a new session (the supervisor reconnects it)
+  void Retune();
+  /// Reason of the last failed Open() (for the notification that tells why HTSP is used)
+  std::string LastError();
   /// Switch the audio track (server stream index). Kodi's PVR API has no call telling the addon which
   /// stream the user picked, so this is only reachable from the addon itself (preferred language).
   bool SelectAudioTrack(int index);
@@ -84,6 +92,7 @@ private:
     std::lock_guard<std::mutex> lk(m_trMutex);
     m_tr = std::move(t);
   }
+  std::string StreamProfile() const; ///< the streaming profile for the server, "auto" if none is set
   void ShutdownLocked(); ///< needs m_sessionMutex, the supervisor stopped
   bool EnsureTimeshift(const std::shared_ptr<whep::WHEPTransport>& tr);
   void PushStreamChange(); ///< needs m_mutex
@@ -189,6 +198,13 @@ private:
   std::vector<std::string> m_prepared; // last Prepare() list, re-sent to the new session (m_prepMutex)
   std::atomic<int64_t> m_sessionUpUs{0}; // NowUs() of the last successful (re)open: base of the media watchdog
   int64_t m_lastProbeUs = 0; // supervisor thread only
+  std::atomic<bool> m_retune{false};
+  std::mutex m_infoMutex; // last signal / descramble event, last error
+  whep::SignalEvent m_sig;
+  bool m_sigValid = false;
+  whep::DescrambleEvent m_desc;
+  bool m_descValid = false;
+  std::string m_lastError;
 };
 
 } // namespace tvheadend

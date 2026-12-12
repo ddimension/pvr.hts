@@ -6,7 +6,7 @@ namespace tvheadend
 class InstanceSettings
 {
 public:
-  std::string host = "127.0.0.1", user, pass, lang;
+  std::string host = "127.0.0.1", user, pass, lang, profile;
   int port = 9981;
   bool encrypt = true, allTracks = true;
   bool GetUseHTTPS() const { return false; }
@@ -17,5 +17,6 @@ public:
   bool WhepEncrypt() const { return encrypt; }
   bool WhepAudioTracks() const { return allTracks; }
   std::string WhepAudioLang() const { return lang; }
+  std::string GetStreamingProfile() const { return profile; }
 };
 } // namespace tvheadend

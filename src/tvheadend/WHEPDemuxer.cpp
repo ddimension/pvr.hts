@@ -78,8 +78,18 @@ void WHEPDemuxer::OnLog(int level, const std::string& msg)
   Logger::Log(l, "whep: %s", msg.c_str());
 }
 
+std::string WHEPDemuxer::StreamProfile() const
+{
+  const std::string p = m_settings->GetStreamingProfile();
+  return p.empty() ? "auto" : p;
+}
+
 void WHEPDemuxer::ResetStream()
 {
+  {
+    std::lock_guard<std::mutex> lk(m_infoMutex);
+    m_sigValid = m_descValid = false;
+  }
   std::lock_guard<std::mutex> lk(m_mutex);
   m_accepting = false;
   m_streamsReady = false;
@@ -124,6 +134,7 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   cfg.user = m_settings->GetUsername();
   cfg.pass = m_settings->GetPassword();
   cfg.channelPost = true;
+  cfg.profile = StreamProfile();
   cfg.ticketProvider = m_ticketProvider;
   cfg.encryptMedia = m_settings->WhepEncrypt();
   cfg.renegotiation = true;
@@ -152,6 +163,27 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   tr->SetStopCallback([this](const std::string& r) { OnStop(r); });
   tr->SetAudioSetCallback([this](const std::vector<whep::AudioStream>& s) { OnAudioSet(s); });
   tr->SetLogCallback([this](int l, const std::string& m) { OnLog(l, m); });
+  tr->SetSignalCallback(
+      [this](const whep::SignalEvent& e)
+      {
+        std::lock_guard<std::mutex> lk(m_infoMutex);
+        m_sig = e;
+        m_sigValid = true;
+      });
+  tr->SetDescrambleCallback(
+      [this](const whep::DescrambleEvent& e)
+      {
+        uint32_t openEpoch;
+        {
+          std::lock_guard<std::mutex> ml(m_mutex);
+          openEpoch = m_openEpoch;
+        }
+        std::lock_guard<std::mutex> lk(m_infoMutex);
+        if (e.epoch != 0 && openEpoch != 0 && e.epoch < openEpoch)
+          return; // of the channel we left
+        m_desc = e;
+        m_descValid = true;
+      });
   SetTr(tr); // before Open: the callbacks run during it
   if (!tr->Open(firstChannel, error))
   {
@@ -177,7 +209,7 @@ bool WHEPDemuxer::Tune(const std::string& channel, bool& cold, std::string& erro
       m_accepting = true;
     }
     bool prepared = false;
-    if (tr->Tune(channel, "", error, 3000, &prepared))
+    if (tr->Tune(channel, StreamProfile(), error, 3000, &prepared))
     {
       cold = !prepared;
       Logger::Log(LogLevel::LEVEL_DEBUG, "whep: channel %s tuned (%s)", channel.c_str(),
@@ -249,13 +281,23 @@ bool WHEPDemuxer::Open(const std::string& channel)
     {
       Logger::Log(m_aborted ? LogLevel::LEVEL_INFO : LogLevel::LEVEL_ERROR, "whep: channel %s: %s", channel.c_str(),
                   error.c_str());
+      {
+        std::lock_guard<std::mutex> lk(m_infoMutex);
+        m_lastError = error;
+      }
       // the session (if still there) is kept for the next try, but not forever
       m_active = false;
       m_idleSince = std::time(nullptr);
     }
   }
   if (ok)
+  {
+    {
+      std::lock_guard<std::mutex> lk(m_infoMutex);
+      m_lastError.clear();
+    }
     StartSupervisor();
+  }
   return ok;
 }
 
@@ -383,7 +425,9 @@ void WHEPDemuxer::SupervisorLoop()
       SelectAudioTrack(lang); // the preferred audio language (start event), not from the control channel's callback
     std::string why;
     const int64_t now = whep::WHEPTransport::NowUs();
-    if (m_failed || !tr->IsOpen())
+    if (m_retune.exchange(false))
+      why = "re-tune requested";
+    else if (m_failed || !tr->IsOpen())
       why = "connection lost";
     else if (m_ctlBusy == 0)
     {
@@ -466,6 +510,55 @@ bool WHEPDemuxer::Reconnect(const std::string& why)
   m_reconnecting = false;
   m_cv.notify_all();
   return ok;
+}
+
+void WHEPDemuxer::Retune()
+{
+  if (m_active)
+    m_retune = true; // the supervisor builds a new session within 200 ms
+}
+
+std::string WHEPDemuxer::LastError()
+{
+  std::lock_guard<std::mutex> lk(m_infoMutex);
+  return m_lastError;
+}
+
+// Same mapping as HTSPDemuxer::CurrentSignal (feSNR / feSignal are the relative values 0..65535, a value in dB
+// (feAbsolute...) and -2 "not available" are not shown). The adapter / service names of the HTSP source info are
+// not part of the WHEP events.
+PVR_ERROR WHEPDemuxer::CurrentSignal(kodi::addon::PVRSignalStatus& sig)
+{
+  std::lock_guard<std::mutex> lk(m_infoMutex);
+  if (!m_sigValid)
+    return PVR_ERROR_NO_ERROR;
+  const whep::SignalEvent& e = m_sig;
+  if (e.snr != -2 && e.snrScale == 1)
+    sig.SetSNR(e.snr);
+  if (e.signal != -2 && e.signalScale == 1)
+    sig.SetSignal(e.signal);
+  if (e.ber != -2)
+    sig.SetBER(e.ber);
+  if (e.unc != -2)
+    sig.SetUNC(e.unc);
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR WHEPDemuxer::CurrentDescrambleInfo(kodi::addon::PVRDescrambleInfo& info)
+{
+  std::lock_guard<std::mutex> lk(m_infoMutex);
+  if (!m_descValid)
+    return PVR_ERROR_NO_ERROR;
+  info.SetPID(m_desc.pid);
+  info.SetCAID(m_desc.caid);
+  info.SetProviderID(m_desc.provid);
+  info.SetECMTime(m_desc.ecmtime); // milliseconds, as in HTSP
+  info.SetHops(m_desc.hops);
+  info.SetCardSystem(m_desc.cardsystem);
+  info.SetReader(m_desc.reader);
+  info.SetFrom(m_desc.from);
+  info.SetProtocol(m_desc.protocol);
+  return PVR_ERROR_NO_ERROR;
 }
 
 void WHEPDemuxer::Close()
@@ -1057,7 +1150,7 @@ bool WHEPDemuxer::EnsureTimeshift(const std::shared_ptr<whep::WHEPTransport>& tr
   const auto t0 = std::chrono::steady_clock::now();
   std::string err;
   bool prep = false, same = false;
-  if (!tr->Tune(m_channel, "", err, 3000, &prep, true, &same))
+  if (!tr->Tune(m_channel, StreamProfile(), err, 3000, &prep, true, &same))
   {
     Logger::Log(LogLevel::LEVEL_WARNING, "whep: timeshift tune failed: %s", err.c_str());
     return false;

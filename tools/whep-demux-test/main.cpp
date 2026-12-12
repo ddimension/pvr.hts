@@ -91,6 +91,10 @@ int main(int argc, char** argv)
   bool times = false, abortClose = false, zapDirect = false;
   std::string zapCh;
   std::vector<std::string> prep;
+  bool signalInfo = false;
+  double retuneAt = -1;
+  bool retuned = false;
+  double lastSigPrint = 0;
   for (int i = 5; i < argc; i++)
   {
     std::string a = argv[i];
@@ -109,6 +113,9 @@ int main(int argc, char** argv)
     else if (a == "--idle-secs" && i + 1 < argc) idleSecs = atoi(argv[++i]);
     else if (a == "--abort-open" && i + 1 < argc) abortOpenMs = atoi(argv[++i]);
     else if (a == "--abort-close") abortClose = true;
+    else if (a == "--profile" && i + 1 < argc) st->profile = argv[++i];
+    else if (a == "--signal") signalInfo = true;
+    else if (a == "--retune-at" && i + 1 < argc) retuneAt = atof(argv[++i]);
   }
   Logger::GetInstance().SetImplementation(
       [](LogLevel l, const char* m)
@@ -277,6 +284,24 @@ int main(int argc, char** argv)
       if (!zapDirect) d.Close(); // Close sends "stop": the server drops the prepared subscriptions as well
       bool ok = d.Open(zapCh);
       printf("%9.3f ZAP to %s ok=%d (%.2f s)\n", Now(), zapCh.c_str(), ok, Now() - z0);
+    }
+    if (retuneAt >= 0 && !retuned && rel() >= retuneAt)
+    {
+      retuned = true;
+      d.Retune();
+      printf("%9.3f RETUNE requested\n", Now());
+    }
+    if (signalInfo && Now() - lastSigPrint >= 2.0)
+    {
+      lastSigPrint = Now();
+      kodi::addon::PVRSignalStatus sg;
+      kodi::addon::PVRDescrambleInfo di;
+      d.CurrentSignal(sg);
+      d.CurrentDescrambleInfo(di);
+      printf("%9.3f SIGNAL snr %d signal %d ber %d unc %d | DESCRAMBLE caid %04X prov %X pid %d ecm %d ms hops %d sys '%s' reader '%s' from '%s' proto '%s'\n", Now(),
+             sg.GetSNR(), sg.GetSignal(), sg.GetBER(), sg.GetUNC(), di.GetCAID(), di.GetProviderID(), di.GetPID(),
+             di.GetECMTime(), di.GetHops(), di.GetCardSystem().c_str(), di.GetReader().c_str(), di.GetFrom().c_str(),
+             di.GetProtocol().c_str());
     }
     double t = Now();
     DEMUX_PACKET* p = d.Read();
