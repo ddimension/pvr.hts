@@ -15,6 +15,8 @@ public:
   std::string GetUsername() const { return user; }
   std::string GetPassword() const { return pass; }
   bool WhepEncrypt() const { return encrypt; }
+  bool bwa = true;
+  bool WhepBandwidthAdaptation() const { return bwa; }
   bool WhepAudioTracks() const { return allTracks; }
   std::string WhepAudioLang() const { return lang; }
   std::string GetStreamingProfile() const { return profile; }

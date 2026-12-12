@@ -422,7 +422,15 @@ msgctxt "#30511"
 msgid "Server based play status"
 msgstr "Serverbasierter Abspielstatus"
 
-# empty strings from id 30512 to 30599
+msgctxt "#30527"
+msgid "WHEP: Adapt to available bandwidth"
+msgstr "WHEP: Bandbreitenanpassung"
+
+msgctxt "#30528"
+msgid "On (default): the client reports the bandwidth of the connection to the server (transport-wide congestion control, REMB), which lowers the video bitrate or switches from passthrough to a transcoding profile when the connection is too slow. Off: no bandwidth feedback is sent and the server never adapts the stream."
+msgstr "An (Standard): Der Client meldet dem Server die Bandbreite der Verbindung (Transport-wide Congestion Control, REMB); der Server senkt bei zu langsamer Verbindung die Videobitrate oder wechselt von Passthrough auf ein Transcoding-Profil. Aus: Es wird keine Bandbreitenrückmeldung gesendet, der Server passt den Stream nie an."
+
+# empty strings from id 30512 to 30526 and 30529 to 30599
 msgctxt "#30600"
 msgid "Broadcast type"
 msgstr "Übertragungstyp"

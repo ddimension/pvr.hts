@@ -1,3 +1,7 @@
+v22.90.5
+- WHEP: new setting "Adapt to available bandwidth" (default on). Off: no transport-cc / REMB in the offers and answers and no bandwidth feedback, so the server never lowers the bitrate or switches to a transcoding profile; applies to live TV, timeshift and recordings (inputstream.whep property bandwidth_adaptation)
+- Shared WHEP client library updated to inputstream.whep 1.5.0
+
 v22.90.4
 - WHEP: bandwidth feedback to the server (transport-wide congestion control, REMB as fallback); the server adapts the video bitrate and switches between passthrough and a transcoding profile when the bandwidth of the connection changes (Kodi sees the usual stream change)
 - WHEP: ICE/TURN servers announced by the server (Link rel=ice-server) are used

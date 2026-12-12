@@ -138,6 +138,7 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
   cfg.profile = StreamProfile();
   cfg.ticketProvider = m_ticketProvider;
   cfg.encryptMedia = m_settings->WhepEncrypt();
+  cfg.bandwidthAdaptation = m_settings->WhepBandwidthAdaptation();
   cfg.renegotiation = true;
   if (quick)
   {

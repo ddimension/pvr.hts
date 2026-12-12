@@ -124,6 +124,14 @@
           </dependencies>
           <control type="toggle" />
         </setting>
+        <setting id="whep_bandwidth_adaptation" type="boolean" label="30527" help="30528">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="visible" setting="streaming_transport" operator="is">1</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="whep_audio_tracks" type="boolean" label="30514" help="30515">
           <level>0</level>
           <default>true</default>
