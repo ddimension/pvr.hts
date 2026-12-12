@@ -1,3 +1,6 @@
+v22.90.17
+- Settings: "WHEP audio language" was missing on Kodi 22 (an empty default needs allowempty)
+
 v22.90.16
 - HTSP encryption: with "if offered by the server", a server certificate that does not verify (e.g. the self-signed one tvheadend generates) is trusted on first use: its SHA-256 fingerprint is stored and shown in a notification, later connections require exactly this certificate. "Required" stays strict. A fingerprint learned this way does not switch off the certificate check of Kodi's HTTPS fetches (only one entered by the user does)
 

@@ -224,6 +224,9 @@
         <setting id="whep_audio_lang" type="string" label="30516" help="30517">
           <level>0</level>
           <default></default>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
           <dependencies>
             <dependency type="visible" setting="streaming_transport" operator="is">1</dependency>
           </dependencies>
