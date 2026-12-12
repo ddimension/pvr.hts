@@ -26,6 +26,7 @@ namespace
 // stream ids of the two WHEP streams (the same id range as the HTSP streams)
 constexpr uint32_t PID_VIDEO = 1000; // the video stream alternates between PID_VIDEO and PID_VIDEO + 1 (see OnPacket)
 constexpr uint32_t PID_AUDIO_BASE = 1100; // audio m-line "audio" = 1100, "tvh-aN" = 1100 + N
+constexpr uint32_t PID_DATA_BASE = 2000; // subtitles, teletext, AIT of the MP2T track: 2000 + the PID of the transport stream
 constexpr int START_TIMEOUT_MS = 3000; // prepared tune: no keyframe within this time after the reply: give up (HTSP fallback)
 constexpr int START_TIMEOUT_COLD_MS = 5000; // cold tune: transcoded or unprepared channels need up to ~2 s for a keyframe
 constexpr int64_t NO_MEDIA_US = 5000000; // no RTP packet for this long (not paused): the session is dead
@@ -96,6 +97,7 @@ void WHEPDemuxer::ResetStream()
   m_dropVideoUntilKey = false;
   m_streams.clear();
   m_aset.clear();
+  m_dataStreams.clear();
   m_audioSig.clear();
   m_signalledSig.clear();
   m_openEpoch = 0;
@@ -122,13 +124,12 @@ bool WHEPDemuxer::StartSession(const std::string& firstChannel, std::string& err
     old->Close();
     SetTr(nullptr);
   }
-  if (m_settings->GetUseHTTPS())
-  {
-    error = "HTTPS is not supported by the WHEP transport";
-    return false;
-  }
   whep::Config cfg;
-  cfg.baseUrl = "http://" + m_settings->GetHostname() + ":" + std::to_string(m_settings->GetPortHTTP());
+  const bool v6 = m_settings->GetHostname().find(':') != std::string::npos;
+  cfg.baseUrl = std::string(m_settings->GetUseHTTPS() ? "https://" : "http://") + (v6 ? "[" : "") +
+                m_settings->GetHostname() + (v6 ? "]" : "") + ":" + std::to_string(m_settings->GetPortHTTP());
+  if (m_settings->GetUseHTTPS())
+    cfg.http = m_httpFn; // Kodi's VFS: its CA bundle and network settings (empty: the transport's own TLS client)
   if (m_webRootProvider)
     cfg.baseUrl += m_webRootProvider();
   cfg.user = m_settings->GetUsername();
@@ -366,7 +367,10 @@ bool WHEPDemuxer::OpenLocked(const std::string& channel, bool forceNew, std::str
   m_sessionUpUs = whep::WHEPTransport::NowUs();
   m_active = true;
   Logger::Log(LogLevel::LEVEL_INFO, "whep: channel %s streaming (%s %dx%d)", channel.c_str(),
-              m_codec == whep::Codec::H265 ? "H265" : (m_codec == whep::Codec::H264 ? "H264" : "audio only"),
+              m_codec == whep::Codec::H265    ? "H265"
+              : m_codec == whep::Codec::H264  ? "H264"
+              : m_codec == whep::Codec::Mpeg2 ? "MPEG2"
+                                              : "audio only",
               m_width, m_height);
   return true;
 }
@@ -671,7 +675,8 @@ void WHEPDemuxer::RebuildStreams()
     // The parameter sets (H.264 SPS/PPS, H.265 VPS/SPS/PPS) travel in-band in front of every
     // keyframe (the transport adds them when the server leaves them out); Kodi's demuxer client
     // parses them from the stream, the addon API has no extradata field.
-    kodi::addon::PVRCodec vc = m_pkt.GetCodecByName(m_codec == whep::Codec::H265 ? "HEVC" : "H264");
+    kodi::addon::PVRCodec vc = m_pkt.GetCodecByName(
+        m_codec == whep::Codec::H265 ? "HEVC" : (m_codec == whep::Codec::Mpeg2 ? "MPEG2VIDEO" : "H264"));
     if (vc.GetCodecType() != PVR_CODEC_TYPE_UNKNOWN)
     {
       kodi::addon::PVRStreamProperties v;
@@ -711,6 +716,31 @@ void WHEPDemuxer::RebuildStreams()
       a.SetLanguage(t.lang.substr(0, 3));
     m_streams.emplace_back(std::move(a));
   }
+  // DVB subtitles, teletext and the HbbTV AIT of the MP2T track, as HTSPDemuxer lists them (codec names DVBSUB, TELETEXT,
+  // HBBTV; a name Kodi does not know - HBBTV - gives no stream there either)
+  for (const auto& d : m_dataStreams)
+  {
+    if (m_streams.size() >= PVR_STREAM_MAX_STREAMS)
+      break;
+    const char* name = d.kind == whep::DataStream::Subtitle ? "DVBSUB" : (d.kind == whep::DataStream::Teletext ? "TELETEXT" : "HBBTV");
+    kodi::addon::PVRCodec dc = m_pkt.GetCodecByName(name);
+    if (dc.GetCodecType() == PVR_CODEC_TYPE_UNKNOWN)
+      continue;
+    kodi::addon::PVRStreamProperties s;
+    s.SetCodecType(dc.GetCodecType());
+    s.SetCodecId(dc.GetCodecId());
+    s.SetPID(PID_DATA_BASE + static_cast<uint32_t>(d.pid));
+    if (d.kind == whep::DataStream::Subtitle)
+    {
+      // composition_page_id (low 16 bits) and ancillary_page_id (high 16 bits), as for HTSP
+      s.SetSubtitleInfo((d.compositionId & 0xffff) | ((d.ancillaryId & 0xffff) << 16));
+      if (!d.lang.empty())
+        s.SetLanguage(d.lang.substr(0, 3));
+    }
+    else if (d.kind == whep::DataStream::Teletext && !d.pages.empty() && !d.pages.front().lang.empty())
+      s.SetLanguage(d.pages.front().lang.substr(0, 3));
+    m_streams.emplace_back(std::move(s));
+  }
   m_audioSig = AudioSig();
 }
 
@@ -742,6 +772,9 @@ std::string WHEPDemuxer::AudioSig() const
   std::string sig;
   for (const auto& t : m_aset)
     sig += t.mid + "/" + KodiCodecOfPacket(t.codec) + "/" + t.lang + ";";
+  for (const auto& d : m_dataStreams)
+    sig += "d" + std::to_string(d.pid) + "/" + std::to_string(static_cast<int>(d.kind)) + "/" + d.lang + "/" +
+           std::to_string(d.compositionId) + "." + std::to_string(d.ancillaryId) + ";";
   return sig;
 }
 
@@ -782,6 +815,11 @@ void WHEPDemuxer::OnAudioSet(const std::vector<whep::AudioStream>& set)
 
 namespace
 {
+const char* CodecLabel(whep::Codec c)
+{
+  return c == whep::Codec::H265 ? "H265" : (c == whep::Codec::Mpeg2 ? "MPEG2" : "H264");
+}
+
 // display aspect of a video keyframe (sample aspect ratio applied), 0: let Kodi derive it
 float AspectOf(const whep::EsPacket& v)
 {
@@ -865,6 +903,13 @@ void WHEPDemuxer::OnStart(const whep::StartEvent& ev)
     {
       m_noVideoStart = ev.videoCodec.empty();
       m_tracks = ev.audioTracks;
+      // subtitle / teletext streams of this start (a later start replaces the list)
+      m_dataStreams = ev.dataStreams;
+      if (m_streamsReady && AudioSig() != m_audioSig)
+      {
+        RebuildStreams();
+        ScheduleAudioChange();
+      }
       m_subTimeshift = ev.timeshift;
       m_langApplied = false;
       m_audioIndex = ev.audioIndex;
@@ -947,11 +992,42 @@ void WHEPDemuxer::PushStreamChange()
   }
 }
 
+// A unit of the MP2T track (m_mutex held): DVB subtitle segments / teletext data field / AIT section, in the packet layout
+// HTSPDemuxer gives Kodi for DVBSUB / TELETEXT / HBBTV, on the stream time of the video and audio.
+void WHEPDemuxer::OnData(whep::EsPacket&& p)
+{
+  if (!m_streamsReady || m_dropVideoUntilKey)
+    return;
+  if (!m_audioOnly && m_videoStartPending)
+    return;
+  const uint32_t pid = PID_DATA_BASE + static_cast<uint32_t>(p.pid);
+  bool known = false;
+  for (const auto& s : m_streams)
+    if (s.GetPID() == pid)
+      known = true;
+  if (!known)
+    return; // no Kodi stream (the AIT: Kodi has no HbbTV codec)
+  DEMUX_PACKET* pkt = m_pkt.AllocateDemuxPacket(static_cast<int>(p.data.size()));
+  if (!pkt)
+    return;
+  std::memcpy(pkt->pData, p.data.data(), p.data.size());
+  pkt->iSize = static_cast<int>(p.data.size());
+  pkt->iStreamId = pid;
+  pkt->dts = TicksToDvd(p.dts);
+  pkt->pts = TicksToDvd(p.pts);
+  Push(pkt);
+}
+
 void WHEPDemuxer::OnPacket(whep::EsPacket&& p)
 {
   std::lock_guard<std::mutex> lk(m_mutex);
   if (!m_accepting || p.epoch < m_openEpoch)
     return;
+  if (p.stream == whep::StreamType::Subtitle || p.stream == whep::StreamType::Teletext || p.stream == whep::StreamType::Ait)
+  {
+    OnData(std::move(p));
+    return;
+  }
   const bool video = p.stream == whep::StreamType::Video;
 
   if (!video && !m_streamsReady && m_noVideoStart)
@@ -1015,7 +1091,7 @@ void WHEPDemuxer::OnPacket(whep::EsPacket&& p)
       // new epoch with identical properties: no stream change (avoids a decoder re-init); the new
       // SPS/PPS arrive in-band with the keyframe. Only the timeline start is renewed.
       Logger::Log(LogLevel::LEVEL_DEBUG, "whep: epoch %u -> %u, stream properties unchanged (%s %dx%d)", m_epoch,
-                  p.epoch, p.codec == whep::Codec::H265 ? "H265" : "H264", p.width, p.height);
+                  p.epoch, CodecLabel(p.codec), p.width, p.height);
       m_epoch = p.epoch;
       m_videoStart = start;
     }
@@ -1023,7 +1099,7 @@ void WHEPDemuxer::OnPacket(whep::EsPacket&& p)
     if (changed)
     {
       Logger::Log(LogLevel::LEVEL_DEBUG, "whep: stream change (epoch %u, %s %dx%d aspect %.3f)", p.epoch,
-                  p.codec == whep::Codec::H265 ? "H265" : "H264", p.width, p.height, m_aspect);
+                  CodecLabel(p.codec), p.width, p.height, m_aspect);
       PushStreamChange();
     }
   }
@@ -1092,7 +1168,7 @@ void WHEPDemuxer::OnPacket(whep::EsPacket&& p)
     logged = true;
     Logger::Log(LogLevel::LEVEL_INFO, "whep: first %s packet to Kodi: dts %.0f ms pts %.0f ms (%s%s)",
                 video ? "video" : "audio", p.dts / 90.0, (p.pts == whep::NOPTS ? p.dts : p.pts) / 90.0,
-                video ? (p.codec == whep::Codec::H265 ? "H265" : "H264") : KodiCodecOfPacket(p.codec).c_str(),
+                video ? (CodecLabel(p.codec)) : KodiCodecOfPacket(p.codec).c_str(),
                 video ? "" : (" " + std::to_string(p.channels) + "ch").c_str());
   }
 
@@ -1247,6 +1323,39 @@ bool WHEPDemuxer::SeekTime(double timeMs, bool backwards, double& startPts)
   }
   startPts = TicksToDvd(landed);
   Logger::Log(LogLevel::LEVEL_INFO, "whep: seek to %.0f ms -> start pts %.0f ms", timeMs, startPts / 1000.0);
+  return true;
+}
+
+int64_t WHEPDemuxer::TimeshiftBehindLiveMs()
+{
+  const std::shared_ptr<whep::WHEPTransport> tr = Tr();
+  if (!m_active || !tr || m_reconnecting || m_failed)
+    return 0;
+  const whep::TimeshiftInfo ti = tr->GetTimeshift();
+  if (!ti.available || !ti.valid)
+    return 0;
+  return std::max<int64_t>(0, (ti.endTicks - ti.beginTicks) / 90);
+}
+
+bool WHEPDemuxer::SeekToWallTime(int64_t utc)
+{
+  const std::shared_ptr<whep::WHEPTransport> tr = Tr();
+  if (!tr || !CanTimeshift())
+    return false;
+  const whep::TimeshiftInfo ti = tr->GetTimeshift();
+  if (!ti.available || !ti.valid)
+    return false;
+  const int64_t behindMs = std::max<int64_t>(0, (std::time(nullptr) - utc) * 1000);
+  // the live edge is the end of the buffer; the programme start lies behind it
+  int64_t target = ti.endTicks / 90 - behindMs;
+  target = std::max<int64_t>(target, ti.beginTicks / 90 + 500);
+  double startPts = 0;
+  if (!SeekTime(static_cast<double>(target), true, startPts))
+    return false;
+  std::lock_guard<std::mutex> lk(m_mutex);
+  PushStreamChange(); // Kodi restarts its decoders / clock at the new position
+  m_cv.notify_all();
+  Logger::Log(LogLevel::LEVEL_INFO, "whep: epg catch-up: %lld s behind live", static_cast<long long>(behindMs / 1000));
   return true;
 }
 

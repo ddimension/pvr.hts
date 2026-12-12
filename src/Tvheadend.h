@@ -232,6 +232,10 @@ public:
   PVR_ERROR OnPowerSavingActivated() override;
   PVR_ERROR OnPowerSavingDeactivated() override;
   PVR_ERROR IsEPGTagRecordable(const kodi::addon::PVREPGTag& tag, bool& isRecordable) override;
+  PVR_ERROR IsEPGTagPlayable(const kodi::addon::PVREPGTag& tag, bool& isPlayable) override;
+  PVR_ERROR GetEPGTagStreamProperties(
+      const kodi::addon::PVREPGTag& tag,
+      std::vector<kodi::addon::PVRStreamProperty>& properties) override;
   PVR_ERROR SetEPGMaxPastDays(int pastDays) override;
   PVR_ERROR CallChannelMenuHook(const kodi::addon::PVRMenuhook& menuhook,
                                 const kodi::addon::PVRChannel& item) override;
@@ -304,6 +308,16 @@ public:
     return m_whep;
   }
   std::atomic<bool> m_whepActive{false}; // the live stream currently runs over WHEP
+  // EPG catch-up of a programme inside the timeshift buffer: the programme start (UTC) the live stream is moved to once
+  // it is open (set by GetEPGTagStreamProperties, taken by OpenLiveStream), and when it was set
+  std::atomic<int64_t> m_epgSeekUtc{0};
+  std::atomic<int64_t> m_epgSeekSetAt{0};
+  /// a finished or running recording of the programme: its id, and the position of the programme start in it (ms)
+  bool FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t& id, std::string& title, int64_t& offsetMs);
+  /// the programme is inside the timeshift buffer of the channel which plays now (over WHEP)
+  bool EpgInTimeshift(const kodi::addon::PVREPGTag& tag);
+  PVR_ERROR WhepRecordingProperties(const std::string& id, const std::string& title, int64_t startOffsetMs,
+                                    std::vector<kodi::addon::PVRStreamProperty>& properties);
   bool m_streamchange;
   std::deque<DEMUX_PACKET*> m_aitReplay; // delivered ahead of the buffered packets
   void DropAITReplay();

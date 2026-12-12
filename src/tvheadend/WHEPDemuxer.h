@@ -40,6 +40,9 @@ public:
               std::function<std::string()> webRootProvider);
   ~WHEPDemuxer();
 
+  /// The HTTP client for the https:// signalling (Kodi's VFS, with Kodi's CA bundle). Without one the transport's own
+  /// OpenSSL client is used (host tests). http:// always uses the transport's client.
+  void SetHttpFn(whep::HttpFn fn) { m_httpFn = std::move(fn); }
   /// Tune the channel (number as shown by tvheadend, "N" or "N.M"). Creates the session if needed.
   /// Returns false if the transport cannot be used (the caller falls back to HTSP).
   bool Open(const std::string& channel);
@@ -66,6 +69,11 @@ public:
   void PauseStream(bool paused);
   bool SeekTime(double timeMs, bool backwards, double& startPts);
   PVR_ERROR GetStreamTimes(kodi::addon::PVRStreamTimes& times);
+  /// How far the timeshift buffer of the playing channel reaches back from the live edge (ms), 0: no buffer
+  int64_t TimeshiftBehindLiveMs();
+  /// EPG catch-up: move the live stream to the wall clock time utc (inside the timeshift buffer); Kodi is told with a
+  /// stream change, as after a buffer overflow
+  bool SeekToWallTime(int64_t utc);
   bool IsRealTimeStream();
   bool IsTimeshifting();
   /// Last "signal" / "descramble" events of the server for the playing channel, in the HTSP mapping (as
@@ -124,6 +132,7 @@ private:
 
   std::shared_ptr<InstanceSettings> m_settings;
   IHTSPDemuxPacketHandler& m_pkt;
+  whep::HttpFn m_httpFn;
 
   std::mutex m_sessionMutex; // Open/Close/Shutdown
   mutable std::mutex m_trMutex; // guards the pointer only: every user works on a copy (a reconnect replaces it at any time)
@@ -152,6 +161,8 @@ private:
   /// the audio tracks (one Kodi stream each), best first; from the transport (start event: the fast-start track,
   /// then the m-lines taken by the answer), the channel count is refined from the bit stream
   std::vector<whep::AudioStream> m_aset;
+  std::vector<whep::DataStream> m_dataStreams; ///< subtitles / teletext / AIT of the MP2T track (start event)
+  void OnData(whep::EsPacket&& p); ///< needs m_mutex
   std::string m_audioSig; ///< signature of the audio streams in m_streams (pid, codec, language)
   std::string m_signalledSig; ///< ... of the audio streams Kodi was last told about (a difference is a stream change)
   std::chrono::steady_clock::time_point m_changeDue; ///< earliest time the audio stream change is signalled (debounce)

@@ -8,8 +8,8 @@ class InstanceSettings
 public:
   std::string host = "127.0.0.1", user, pass, lang, profile;
   int port = 9981;
-  bool encrypt = true, allTracks = true;
-  bool GetUseHTTPS() const { return false; }
+  bool encrypt = true, allTracks = true, https = false;
+  bool GetUseHTTPS() const { return https; }
   std::string GetHostname() const { return host; }
   int GetPortHTTP() const { return port; }
   std::string GetUsername() const { return user; }

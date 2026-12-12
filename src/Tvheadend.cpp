@@ -13,6 +13,7 @@
 #include "tvheadend/HTSPMessage.h"
 #include "tvheadend/HTSPVFS.h"
 #include "tvheadend/WHEPDemuxer.h"
+#include "tvheadend/KodiHttp.h"
 
 #include <chrono>
 #include <thread>
@@ -938,12 +939,20 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
 {
   if (!m_settings->UseWHEP())
     return PVR_ERROR_NOT_IMPLEMENTED;
-  if (m_settings->GetUseHTTPS())
-  {
-    NotifyWhepFallback(recording.GetTitle(), "the WHEP transport is plain HTTP only");
-    return PVR_ERROR_NOT_IMPLEMENTED;
-  }
+  return WhepRecordingProperties(recording.GetRecordingId(), recording.GetTitle(), 0, properties);
+}
 
+PVR_ERROR CTvheadend::WhepRecordingProperties(const std::string& recId, const std::string& title,
+                                              int64_t startOffsetMs,
+                                              std::vector<kodi::addon::PVRStreamProperty>& properties)
+{
+  struct R
+  {
+    const std::string& t;
+    const std::string& i;
+    std::string GetTitle() const { return t; }
+    std::string GetRecordingId() const { return i; }
+  } recording{title, recId};
   std::string version;
   bool enabled = false;
   if (!kodi::IsAddonAvailable("inputstream.whep", version, enabled) || !enabled)
@@ -962,9 +971,10 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
     return PVR_ERROR_NOT_IMPLEMENTED;
   }
 
-  std::string url = "http://" + m_settings->GetHostname() + ":" + std::to_string(m_settings->GetPortHTTP());
+  const std::string scheme = m_settings->GetUseHTTPS() ? "https://" : "http://";
+  std::string url = scheme + m_settings->GetHostname() + ":" + std::to_string(m_settings->GetPortHTTP());
   if (m_settings->GetHostname().find(':') != std::string::npos)
-    url = "http://[" + m_settings->GetHostname() + "]:" + std::to_string(m_settings->GetPortHTTP());
+    url = scheme + "[" + m_settings->GetHostname() + "]:" + std::to_string(m_settings->GetPortHTTP());
   url += m_conn->GetWebRoot() + "/whep/recording/" + id;
 
   properties.emplace_back(PVR_STREAM_PROPERTY_INPUTSTREAM, "inputstream.whep");
@@ -986,6 +996,8 @@ PVR_ERROR CTvheadend::GetRecordingStreamProperties(
   if (lang.empty())
     lang = kodi::GetLanguage(LANG_FMT_ISO_639_2, false);
   properties.emplace_back("inputstream.whep.audio_lang", lang);
+  if (startOffsetMs > 0)
+    properties.emplace_back("inputstream.whep.start_ms", std::to_string(startOffsetMs));
   Logger::Log(LogLevel::LEVEL_DEBUG, "whep: recording %s plays over inputstream.whep %s (ticket %s)", id.c_str(),
               version.c_str(), ticket.empty() ? "none" : "yes");
   return PVR_ERROR_NO_ERROR;
@@ -1737,6 +1749,101 @@ PVR_ERROR CTvheadend::SetEPGMaxPastDays(int iPastDays)
     m_epgMaxPastDays = iPastDays;
   }
   return PVR_ERROR_NO_ERROR;
+}
+
+// A finished or running recording of the programme: the dvr entry of the event, else one of the same channel which
+// covers the programme (a manual timer / series rule). offsetMs: where the programme starts in the recording file.
+bool CTvheadend::FindRecordingForEpg(const kodi::addon::PVREPGTag& tag, uint32_t& id, std::string& title,
+                                     int64_t& offsetMs)
+{
+  const int64_t start = tag.GetStartTime(), end = tag.GetEndTime();
+  std::lock_guard<std::recursive_mutex> lock(m_mutex);
+  const Recording* best = nullptr;
+  for (const auto& entry : m_recordings)
+  {
+    const Recording& rec = entry.second;
+    if (!rec.IsRecording() || rec.GetState() == PVR_TIMER_STATE_CONFLICT_NOK)
+      continue; // (IsRecording: completed, aborted, running)
+    const bool sameEvent = rec.GetEventId() != 0 && rec.GetEventId() == tag.GetUniqueBroadcastId();
+    const bool covers = rec.GetChannel() == tag.GetUniqueChannelId() &&
+                        rec.GetStart() - rec.GetStartExtra() * 60 <= start + 120 &&
+                        (rec.GetState() == PVR_TIMER_STATE_RECORDING || rec.GetStop() + rec.GetStopExtra() * 60 >= end - 120);
+    if (sameEvent || covers)
+    {
+      best = &rec;
+      if (sameEvent)
+        break;
+    }
+  }
+  if (!best)
+    return false;
+  id = best->GetId();
+  title = best->GetTitle();
+  const int64_t fileStart = best->GetStart() - best->GetStartExtra() * 60;
+  offsetMs = std::max<int64_t>(0, (start - fileStart) * 1000);
+  return true;
+}
+
+bool CTvheadend::EpgInTimeshift(const kodi::addon::PVREPGTag& tag)
+{
+  if (!m_whepActive || m_whepLastChannelId != tag.GetUniqueChannelId())
+    return false;
+  const std::shared_ptr<WHEPDemuxer> whep = Whep();
+  if (!whep)
+    return false;
+  const int64_t behindMs = whep->TimeshiftBehindLiveMs();
+  const int64_t start = tag.GetStartTime(), now = std::time(nullptr);
+  // the programme start must still be in the buffer (a few seconds of margin)
+  return behindMs > 5000 && start <= now && (now - start) * 1000 <= behindMs - 3000;
+}
+
+// EPG catch-up (PVR_ERROR IsEPGTagPlayable / GetEPGTagStreamProperties, Kodi plays the tag with the properties):
+// a) a recording of the programme exists (finished or running): played from the recording, at the programme start
+// b) the programme lies in the timeshift buffer of the channel which plays: the live stream, moved to its start
+PVR_ERROR CTvheadend::IsEPGTagPlayable(const kodi::addon::PVREPGTag& tag, bool& isPlayable)
+{
+  isPlayable = false;
+  if (tag.GetStartTime() > std::time(nullptr))
+    return PVR_ERROR_NO_ERROR; // not yet on air
+  uint32_t id;
+  std::string title;
+  int64_t off;
+  isPlayable = FindRecordingForEpg(tag, id, title, off) || EpgInTimeshift(tag);
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR CTvheadend::GetEPGTagStreamProperties(const kodi::addon::PVREPGTag& tag,
+                                                std::vector<kodi::addon::PVRStreamProperty>& properties)
+{
+  uint32_t id;
+  std::string title;
+  int64_t off = 0;
+  if (FindRecordingForEpg(tag, id, title, off))
+  {
+    if (m_settings->UseWHEP() &&
+        WhepRecordingProperties(std::to_string(id), title, off, properties) == PVR_ERROR_NO_ERROR)
+    {
+      Logger::Log(LogLevel::LEVEL_INFO, "epg catch-up: recording %u at %lld ms over WHEP", id, static_cast<long long>(off));
+      return PVR_ERROR_NO_ERROR;
+    }
+    // HTSP: the recording file over tvheadend's HTTP server (a growing file while it records); the programme
+    // starts after the pre-padding, Kodi has no property to start playback at an offset for it
+    properties.clear();
+    properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL, m_conn->GetWebURL("/dvrfile/%u", id));
+    Logger::Log(LogLevel::LEVEL_INFO, "epg catch-up: recording %u over HTTP", id);
+    return PVR_ERROR_NO_ERROR;
+  }
+  if (EpgInTimeshift(tag))
+  {
+    // play the channel as live (PVR_STREAM_PROPERTY_EPGPLAYBACKASLIVE: Kodi opens the channel stream), and move the
+    // stream to the programme start once it is open
+    m_epgSeekUtc = tag.GetStartTime();
+    m_epgSeekSetAt = std::time(nullptr);
+    properties.emplace_back(PVR_STREAM_PROPERTY_EPGPLAYBACKASLIVE, "true");
+    Logger::Log(LogLevel::LEVEL_INFO, "epg catch-up: programme at %lld inside the timeshift buffer", static_cast<long long>(tag.GetStartTime()));
+    return PVR_ERROR_NO_ERROR;
+  }
+  return PVR_ERROR_NOT_IMPLEMENTED;
 }
 
 PVR_ERROR CTvheadend::IsEPGTagRecordable(const kodi::addon::PVREPGTag& tag, bool& isRecordable)
@@ -3639,6 +3746,7 @@ bool CTvheadend::OpenWHEP(const kodi::addon::PVRChannel& chn)
   {
     whep = std::make_shared<WHEPDemuxer>(
         m_settings, *this, [this] { return GetWhepTicket(); }, [this] { return m_conn->GetWebRoot(); });
+    whep->SetHttpFn(KodiHttp);
     std::lock_guard<std::mutex> lk(m_whepPtrMutex);
     m_whep = whep;
   }
@@ -3671,6 +3779,10 @@ bool CTvheadend::OpenLiveStream(const kodi::addon::PVRChannel& chn)
     m_whepAborted = false;
     if (OpenWHEP(chn))
     {
+      const int64_t seekUtc = m_epgSeekUtc.exchange(0);
+      if (seekUtc > 0 && std::time(nullptr) - m_epgSeekSetAt < 30)
+        if (const std::shared_ptr<WHEPDemuxer> w = Whep())
+          w->SeekToWallTime(seekUtc); // catch-up inside the timeshift buffer
       m_whepActive = true;
       m_streamchange = false;
       m_playingLiveStream = true;

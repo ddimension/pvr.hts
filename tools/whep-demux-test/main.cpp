@@ -18,6 +18,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <map>
+#include <unistd.h>
 #include <memory>
 #include <string>
 #include <thread>
@@ -35,13 +38,27 @@ static double Now()
   return duration<double>(system_clock::now().time_since_epoch()).count() - 1000.0 * (long)(duration<double>(system_clock::now().time_since_epoch()).count() / 1000.0);
 }
 
+static bool g_curlHttp = false;
+static bool g_hbbtv = false; // --hbbtv: pretend Kodi knew an HBBTV codec (it does not), to see the AIT sections
+
 struct Handler : IHTSPDemuxPacketHandler
 {
   kodi::addon::PVRCodec GetCodecByName(const std::string& n) const override
   {
     kodi::addon::PVRCodec c;
-    c.SetCodecType(n == "H264" || n == "HEVC" ? PVR_CODEC_TYPE_VIDEO : PVR_CODEC_TYPE_AUDIO);
-    c.SetCodecId(n == "H264" ? 27 : n == "HEVC" ? 173 : 86017);
+    // the names Kodi's CCodecIds resolves (FFmpeg decoders, TELETEXT); HBBTV is unknown to Kodi
+    if (n == "HBBTV" && g_hbbtv)
+    {
+      c.SetCodecType(PVR_CODEC_TYPE_SUBTITLE);
+      c.SetCodecId(1);
+      return c;
+    }
+    if (n == "HBBTV")
+      return c; // PVR_CODEC_TYPE_UNKNOWN
+    c.SetCodecType(n == "H264" || n == "HEVC" || n == "MPEG2VIDEO" ? PVR_CODEC_TYPE_VIDEO
+                   : n == "DVBSUB" || n == "TELETEXT"              ? PVR_CODEC_TYPE_SUBTITLE
+                                                                   : PVR_CODEC_TYPE_AUDIO);
+    c.SetCodecId(n == "H264" ? 27 : n == "HEVC" ? 173 : n == "MPEG2VIDEO" ? 2 : n == "DVBSUB" ? 94209 : n == "TELETEXT" ? 94213 : 86017);
     return c;
   }
   DEMUX_PACKET* AllocateDemuxPacket(int size) override
@@ -74,6 +91,52 @@ static bool IsKey(const DEMUX_PACKET* p)
 
 static bool IsVideoPid(int id) { return id >= 1000 && id < 1100; }
 
+// stands in for Kodi's VFS (libcurl): runs curl, which answers the Digest challenge of the URL's credentials
+static bool CurlHttp(const tvheadend::whep::HttpRequest& rq, tvheadend::whep::HttpResponse& rs, std::string& error)
+{
+  char tmpl[] = "/tmp/whepcurlXXXXXX";
+  int fd = mkstemp(tmpl);
+  if (fd < 0) { error = "mkstemp"; return false; }
+  close(fd);
+  std::string in = std::string(tmpl) + ".in", hd = std::string(tmpl) + ".hd", bd = std::string(tmpl) + ".bd";
+  FILE* f = fopen(in.c_str(), "wb");
+  fwrite(rq.body.data(), 1, rq.body.size(), f);
+  fclose(f);
+  std::string cmd = "curl -sk --anyauth -X " + rq.method + " --max-time 10 -D " + hd + " -o " + bd;
+  if (!rq.body.empty()) cmd += " --data-binary @" + in;
+  if (!rq.contentType.empty()) cmd += " -H 'Content-Type: " + rq.contentType + "'";
+  for (auto& h : rq.headers) cmd += " -H '" + h.first + ": " + h.second + "'";
+  cmd += " '" + rq.url + "'";
+  fprintf(stderr, "[curl-http] %s %s\n", rq.method.c_str(), rq.url.substr(0, rq.url.find('@') == std::string::npos ? 30 : rq.url.find('@')).c_str());
+  int rc = system(cmd.c_str());
+  std::string hdrs;
+  { FILE* h = fopen(hd.c_str(), "rb"); char b[4096]; size_t n; while (h && (n = fread(b, 1, sizeof(b), h)) > 0) hdrs.append(b, n); if (h) fclose(h); }
+  { FILE* h = fopen(bd.c_str(), "rb"); char b[4096]; size_t n; while (h && (n = fread(b, 1, sizeof(b), h)) > 0) rs.body.append(b, n); if (h) fclose(h); }
+  remove(in.c_str()); remove(hd.c_str()); remove(bd.c_str()); remove(tmpl);
+  if (rc != 0 || hdrs.empty()) { error = "curl failed"; return false; }
+  // the last status line / header block (after 401 / 100 blocks)
+  size_t p = hdrs.rfind("HTTP/");
+  std::string blk = hdrs.substr(p);
+  rs.status = atoi(blk.c_str() + blk.find(' ') + 1);
+  size_t pos = blk.find('\n');
+  while (pos != std::string::npos && pos + 1 < blk.size())
+  {
+    size_t e = blk.find('\n', pos + 1);
+    std::string line = blk.substr(pos + 1, e == std::string::npos ? std::string::npos : e - pos - 1);
+    while (!line.empty() && (line.back() == '\r')) line.pop_back();
+    size_t c = line.find(':');
+    if (c != std::string::npos)
+    {
+      std::string k = line.substr(0, c), v = line.substr(c + 1);
+      while (!v.empty() && v[0] == ' ') v.erase(0, 1);
+      for (auto& ch : k) ch = (char)tolower(ch);
+      rs.headers[k] = v;
+    }
+    pos = e;
+  }
+  return true;
+}
+
 int main(int argc, char** argv)
 {
   if (argc < 5)
@@ -92,6 +155,15 @@ int main(int argc, char** argv)
   std::string zapCh;
   std::vector<std::string> prep;
   bool signalInfo = false;
+  double catchupAt = -1;
+  long catchupBack = 6;
+  bool caughtUp = false;
+  std::string dumpVideo, dumpData; // --dump-video FILE (elementary stream of the video pids), --dump-data PREFIX (subtitle / teletext packets)
+  FILE* dv = nullptr;
+  std::map<int, FILE*> ddata, didx;
+  long dataPk[2] = {0, 0};
+  std::map<int, long> dataCount;
+  FILE* ptsLog = nullptr;
   double retuneAt = -1;
   bool retuned = false;
   double lastSigPrint = 0;
@@ -115,6 +187,14 @@ int main(int argc, char** argv)
     else if (a == "--abort-close") abortClose = true;
     else if (a == "--profile" && i + 1 < argc) st->profile = argv[++i];
     else if (a == "--signal") signalInfo = true;
+    else if (a == "--hbbtv") g_hbbtv = true;
+    else if (a == "--catchup-at" && i + 1 < argc) catchupAt = atof(argv[++i]);
+    else if (a == "--catchup-back" && i + 1 < argc) catchupBack = atol(argv[++i]);
+    else if (a == "--https") st->https = true;
+    else if (a == "--curl-http") g_curlHttp = true; // https via a hook (curl): the path Kodi's VFS takes in the addon
+    else if (a == "--dump-video" && i + 1 < argc) dumpVideo = argv[++i];
+    else if (a == "--dump-data" && i + 1 < argc) dumpData = argv[++i];
+    else if (a == "--pts-log" && i + 1 < argc) ptsLog = fopen(argv[++i], "w");
     else if (a == "--retune-at" && i + 1 < argc) retuneAt = atof(argv[++i]);
   }
   Logger::GetInstance().SetImplementation(
@@ -126,6 +206,8 @@ int main(int argc, char** argv)
       });
   Handler h;
   WHEPDemuxer d(st, h, [] { return std::string(); }, [] { return std::string(); });
+  if (g_curlHttp)
+    d.SetHttpFn(CurlHttp);
   Now();
 
   if (abortOpenMs >= 0)
@@ -146,6 +228,8 @@ int main(int argc, char** argv)
     return 0;
   }
 
+  if (!dumpVideo.empty())
+    dv = fopen(dumpVideo.c_str(), "wb");
   if (!d.Open(channel))
   {
     printf("%9.3f FAIL open\n", Now());
@@ -285,6 +369,13 @@ int main(int argc, char** argv)
       bool ok = d.Open(zapCh);
       printf("%9.3f ZAP to %s ok=%d (%.2f s)\n", Now(), zapCh.c_str(), ok, Now() - z0);
     }
+    if (catchupAt >= 0 && !caughtUp && rel() >= catchupAt)
+    {
+      caughtUp = true;
+      printf("%9.3f CATCHUP behind-live-buffer %lld ms\n", Now(), (long long)d.TimeshiftBehindLiveMs());
+      bool ok = d.SeekToWallTime(std::time(nullptr) - catchupBack);
+      printf("%9.3f CATCHUP to now-%lds ok=%d\n", Now(), catchupBack, ok);
+    }
     if (retuneAt >= 0 && !retuned && rel() >= retuneAt)
     {
       retuned = true;
@@ -317,13 +408,25 @@ int main(int argc, char** argv)
       std::string vs;
       for (auto& x : s)
         if (x.GetCodecType() == PVR_CODEC_TYPE_VIDEO)
-          vs = " video pid " + std::to_string(x.GetPID()) + " " + std::to_string(x.GetWidth()) + "x" + std::to_string(x.GetHeight());
+          vs = " video pid " + std::to_string(x.GetPID()) + " codec " + std::to_string(x.GetCodecId()) + " " +
+               std::to_string(x.GetWidth()) + "x" + std::to_string(x.GetHeight());
+        else if (x.GetCodecType() == PVR_CODEC_TYPE_SUBTITLE)
+        {
+          char b[96];
+          snprintf(b, sizeof(b), " subtitle pid %u codec %d info %08x lang '%s'", x.GetPID(), x.GetCodecId(), (unsigned)x.GetSubtitleInfo(),
+                   x.GetLanguage().c_str());
+          vs += b;
+        }
       printf("%9.3f STREAMCHANGE (%zu streams)%s\n", Now(), s.size(), vs.c_str());
     }
     else if (p->iSize == 0) empty++;
     else if (IsVideoPid(p->iStreamId))
     {
       video++;
+      if (dv)
+        fwrite(p->pData, 1, p->iSize, dv);
+      if (ptsLog)
+        fprintf(ptsLog, "%.3f %.3f %d wall %.3f\n", p->dts / 1000.0, p->pts == STREAM_NOPTS_VALUE ? -1.0 : p->pts / 1000.0, p->iSize, Now());
       if (p->iStreamId != lastVid)
       {
         printf("%9.3f VIDEO PID %d (was %d)\n", Now(), p->iStreamId, lastVid);
@@ -345,6 +448,20 @@ int main(int argc, char** argv)
         printf("%9.3f PICTURE after a gap of %.2f s (dts %.0f ms)\n", n, n - lastVideo, p->dts / 1000.0);
       lastVideo = n;
     }
+    else if (p->iStreamId >= 2000)
+    {
+      dataCount[p->iStreamId]++;
+      if (!dumpData.empty())
+      {
+        if (!ddata.count(p->iStreamId))
+        {
+          ddata[p->iStreamId] = fopen((dumpData + "." + std::to_string(p->iStreamId) + ".bin").c_str(), "wb");
+          didx[p->iStreamId] = fopen((dumpData + "." + std::to_string(p->iStreamId) + ".idx").c_str(), "w");
+        }
+        fwrite(p->pData, 1, p->iSize, ddata[p->iStreamId]);
+        fprintf(didx[p->iStreamId], "%.1f %.1f %d\n", p->dts / 1000.0, p->pts == STREAM_NOPTS_VALUE ? -1.0 : p->pts / 1000.0, p->iSize);
+      }
+    }
     else
     {
       audio++;
@@ -360,6 +477,12 @@ int main(int argc, char** argv)
   stopThreads = true;
   for (auto& t : threads) t.join();
   printf("%9.3f END video=%ld audio=%ld empty=%ld streamchanges=%ld nullptr=%ld max-Read-block=%.2fs seeks ok/fail=%ld/%ld ctlops=%ld seekchecks=%ld nonkey-first=%ld audiomute=%ld\n", Now(), video, audio, empty, sc, nulls, maxBlock, (long)seekOk, (long)seekFail, (long)ctlOps, seeksChecked, nonKeyFirst, audioMute);
+  for (auto& kv : dataCount)
+    printf("%9.3f DATA stream %d: %ld packets\n", Now(), kv.first, kv.second);
+  if (dv) fclose(dv);
+  for (auto& kv : ddata) fclose(kv.second);
+  for (auto& kv : didx) fclose(kv.second);
+  if (ptsLog) fclose(ptsLog);
   if (!abortClose) { d.Close(); }
   d.Shutdown();
   return nulls ? 1 : 0;

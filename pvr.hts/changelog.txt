@@ -1,3 +1,9 @@
+v22.90.3
+- WHEP: MPEG-2 video passthrough (mpeg2video), seamless switching between H.264 and MPEG-2
+- WHEP: DVB subtitles and teletext of the service are delivered to Kodi (as with HTSP); AIT is delivered only where Kodi has a HbbTV codec
+- WHEP: HTTPS servers are supported through the Kodi VFS (Kodi's CA bundle); plain HTTP keeps the built-in client
+- EPG catch-up: past and running programmes are playable when a recording exists (WHEP or HTTP, starting at the programme start) or the programme lies in the timeshift buffer of the playing channel
+- Fix: profile webrtc-opus delivered no audio after a renegotiation (library fix)
 v22.90.2
 - WHEP: signal quality and descrambling (ECM) information in the codec info, from the server events
 - WHEP: the streaming profile setting is passed to the server (empty = auto)
